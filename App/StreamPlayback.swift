@@ -21,13 +21,20 @@ final class StreamPlayback: NSObject, ObservableObject {
     @Published private(set) var reason: String?
     /// How much of the file the server has, while it isn't playing yet.
     @Published private(set) var progress: Double?
-    @Published private(set) var isReady = false
+    @Published private(set) var isReady = false { didSet { if !isReady { buffered = nil } } }
     /// Whether it should be playing. It can still be waiting for more video.
     @Published private(set) var isPlaying = true
     @Published private(set) var isWaiting = false
     @Published private(set) var time: Double
+    /// What has been loaded around the place it is at, as places in the video.
+    @Published private(set) var buffered: ClosedRange<Double>?
     @Published private(set) var isFloating = false
     @Published private(set) var rate: Float = 1
+
+    /// Enough to start with. Asking for more right away could hold up the start.
+    private static let firstAhead = 15.0
+    /// How much it keeps loaded once it runs, also while it is paused.
+    private static let ahead = 180.0
 
     private var base = 0.0
     private var audio: Int?
@@ -72,17 +79,26 @@ final class StreamPlayback: NSObject, ObservableObject {
         let end = player.currentItem?.seekableTimeRanges.last?.timeRangeValue.end.seconds ?? 0
         return base + (end.isFinite ? end : 0)
     }
-    /// The local buffer uses stream time. The timeline uses episode time, including after a seek.
-    var buffered: ClosedRange<Double>? {
-        guard isReady, let ranges = player.currentItem?.loadedTimeRanges else { return nil }
-        for value in ranges {
-            let start = base + value.timeRangeValue.start.seconds
-            let end = base + value.timeRangeValue.end.seconds
-            if start.isFinite, end.isFinite, start <= time + 0.5, time <= end, start <= end {
-                return start...end
-            }
+    /// The item counts from where its stream begins. The bar runs over the whole video.
+    private func loaded(_ item: AVPlayerItem) -> ClosedRange<Double>? {
+        guard isReady else { return nil }
+        return Self.loaded(item.loadedTimeRanges.map { ($0.timeRangeValue.start.seconds, $0.timeRangeValue.end.seconds) }, base: base, around: time)
+    }
+
+    nonisolated static func loaded(_ ranges: [(start: Double, end: Double)], base: Double, around time: Double) -> ClosedRange<Double>? {
+        for range in ranges {
+            let start = base + range.start, end = base + range.end
+            if start.isFinite, end.isFinite, start <= time + 0.5, time <= end, start <= end { return start...end }
         }
         return nil
+    }
+
+    /// Loads far ahead while there is enough to go on with, and only what is needed when there isn't.
+    private func loadAhead(_ item: AVPlayerItem) {
+        let ahead = item.isPlaybackLikelyToKeepUp ? Self.ahead : Self.firstAhead
+        if item.preferredForwardBufferDuration != ahead { item.preferredForwardBufferDuration = ahead }
+        let now = loaded(item)
+        if buffered != now { buffered = now }
     }
     /// What the bar runs to.
     var length: Double { max(duration ?? reach, time, 1) }
@@ -169,7 +185,9 @@ final class StreamPlayback: NSObject, ObservableObject {
 
     private func load(_ address: URL, captions: Bool) async throws -> AVPlayerItem {
         let item = AVPlayerItem(url: address)
-        item.preferredForwardBufferDuration = 15
+        item.preferredForwardBufferDuration = Self.firstAhead
+        // To the player a stream that still grows is a live one, and it would stop loading those during a pause.
+        item.canUseNetworkResourcesForLiveStreamingWhilePaused = true
         if captions, let group = try? await item.asset.loadMediaSelectionGroup(for: .legible) {
             item.select(group.options.first, in: group)
         }
@@ -191,6 +209,7 @@ final class StreamPlayback: NSObject, ObservableObject {
         var ticks = 0
         while true {
             try await Task.sleep(for: .seconds(1))
+            if !isLost { loadAhead(item) }
             ticks += 1
             if ticks % 45 == 0 {
                 do {
@@ -334,6 +353,8 @@ final class StreamPlayback: NSObject, ObservableObject {
     private func advanced(to seconds: Double) {
         guard isReady, !isSeeking, seconds.isFinite else { return }
         time = min(base + seconds, duration ?? .infinity)
+        // After a jump the old part mustn't stay on the bar until the next look.
+        if let loaded = buffered, !loaded.contains(time) { buffered = player.currentItem.flatMap(self.loaded) }
     }
 
     private func statusChanged() {

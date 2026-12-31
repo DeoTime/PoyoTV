@@ -85,6 +85,15 @@ final class StreamsTests: XCTestCase {
         XCTAssertEqual(move(900, base: 0, duration: nil, canReopen: false), .within(200))
     }
 
+    func testTheLoadedPartIsTheOneAroundThePlace() {
+        let ranges = [(start: 0.0, end: 40.0), (start: 60.0, end: 200.0)]
+        XCTAssertEqual(StreamPlayback.loaded(ranges, base: 600, around: 610), 600...640)
+        XCTAssertEqual(StreamPlayback.loaded(ranges, base: 600, around: 700), 660...800)
+        XCTAssertNil(StreamPlayback.loaded(ranges, base: 600, around: 650))
+        XCTAssertNil(StreamPlayback.loaded([(start: .nan, end: .nan)], base: 0, around: 0))
+        XCTAssertNil(StreamPlayback.loaded([], base: 0, around: 0))
+    }
+
     func testTimesAreTheVideosOwn() {
         XCTAssertEqual(StreamPlayback.clock(0), "0:00")
         XCTAssertEqual(StreamPlayback.clock(754.9), "12:34")
