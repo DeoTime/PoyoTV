@@ -115,7 +115,7 @@ struct StreamPlayer: View {
     private var loading: some View {
         VStack(spacing: 20) {
             ProgressView().controlSize(.large)
-            Text(playback.stream?.message ?? "Connecting to your server…").font(.title3).multilineTextAlignment(.center)
+            Text(playback.stream.map { $0.status == "ready" ? "Starting…" : $0.message } ?? "Connecting to your server…").font(.title3).multilineTextAlignment(.center)
             if let progress = playback.progress, progress < 1 {
                 ProgressView(value: progress).frame(maxWidth: 340)
                 Text(progress.formatted(.percent.precision(.fractionLength(1))) + " downloaded")
@@ -233,7 +233,8 @@ struct StreamPlayer: View {
             if let duration = playback.duration { Text(StreamPlayback.clock(duration)) }
         }
         .font(.subheadline.monospacedDigit())
-        .disabled(!playback.canSeek)
+        // Without the length, the bar would lead to the wrong place.
+        .disabled(!playback.isReady && (!playback.canSeek || playback.duration == nil))
     }
 }
 

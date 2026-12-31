@@ -34,6 +34,8 @@ final class StreamPlayback: NSObject, ObservableObject {
     private var captions: Int?
     private var work: Task<Void, Never>?
     private var readyAt = Date.distantPast
+    /// When something other than the buttons here stopped it.
+    private var stoppedAt = Date.distantPast
     private var isClosed = false
     private var background = UIBackgroundTaskIdentifier.invalid
     private var isSeeking = false
@@ -117,7 +119,7 @@ final class StreamPlayback: NSObject, ObservableObject {
             var ticks = 0
             while state.status != "ready" || state.playlist == nil {
                 try Task.checkCancellation()
-                stream = state
+                show(state)
                 if state.status == "failed" { return fail(state.message) }
                 if ticks % 3 == 0, let shelf: StreamAPI.Shelf = try? await api.call("jobs") {
                     progress = shelf.jobs.first { $0.id == selection.release }?.files.first { $0.id == selection.file.id }?.progress
@@ -127,7 +129,7 @@ final class StreamPlayback: NSObject, ObservableObject {
                 state = try await api.call("play/" + state.id)
             }
             try Task.checkCancellation()
-            stream = state
+            show(state)
             base = state.start ?? 0
             let item = AVPlayerItem(url: try StreamAPI.media(state.playlist ?? "", at: api.connection.origin))
             item.preferredForwardBufferDuration = 15
@@ -139,8 +141,10 @@ final class StreamPlayback: NSObject, ObservableObject {
             while item.status == .unknown { try await Task.sleep(for: .milliseconds(100)) }
             if item.status == .failed { throw item.error ?? URLError(.cannotDecodeContentData) }
             // A stream that is still growing would start at its end.
-            await player.seek(to: local(min(time, max(base, reach - 2))), toleranceBefore: .zero, toleranceAfter: .zero)
+            let place = min(time, max(base, reach - 2))
+            await player.seek(to: local(place), toleranceBefore: .zero, toleranceAfter: .zero)
             try Task.checkCancellation()
+            time = place
             isReady = true
             readyAt = Date()
             if isPlaying { start() }
@@ -150,6 +154,13 @@ final class StreamPlayback: NSObject, ObservableObject {
         } catch {
             if !Task.isCancelled { fail(error.localizedDescription) }
         }
+    }
+
+    /// A new stream of the same file doesn't know its length at first.
+    private func show(_ state: StreamAPI.Playback) {
+        var state = state
+        if state.duration == nil { state.duration = stream?.duration }
+        stream = state
     }
 
     /// Notices when the stream breaks, and keeps the server from tidying it away during a long pause.
@@ -166,7 +177,7 @@ final class StreamPlayback: NSObject, ObservableObject {
                 try Task.checkCancellation()
             }
             guard item.status == .failed || isLost else { continue }
-            isLost = true
+            lost()
             // While it is paused, there is time until Play is tapped.
             if isPlaying {
                 // Not over and over, if the new stream breaks at once too.
@@ -174,6 +185,12 @@ final class StreamPlayback: NSObject, ObservableObject {
                 return fail(item.error?.localizedDescription ?? "Playback stopped. Check the download and try again.")
             }
         }
+    }
+
+    private func lost() {
+        // Breaking stops the player too, and that is no reason to leave it stopped.
+        if !isLost, Date().timeIntervalSince(stoppedAt) < 2 { isPlaying = true }
+        isLost = true
     }
 
     private func fail(_ text: String) {
@@ -204,6 +221,7 @@ final class StreamPlayback: NSObject, ObservableObject {
 
     func play() {
         isPlaying = true
+        stoppedAt = .distantPast
         if reason != nil || isLost { return open() }
         guard isReady else { return }
         if isOver { return seek(to: 0) }
@@ -218,6 +236,7 @@ final class StreamPlayback: NSObject, ObservableObject {
 
     func pause() {
         isPlaying = false
+        stoppedAt = .distantPast
         player.pause()
         showNowPlaying()
     }
@@ -296,14 +315,14 @@ final class StreamPlayback: NSObject, ObservableObject {
 
     private func statusChanged() {
         isWaiting = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
-        guard isReady, !isLost else { return }
+        guard isReady else { return }
         // It can also be paused from outside: in the floating window, by unplugging headphones, by a call.
-        if !isSeeking, player.currentItem?.status == .readyToPlay {
-            if player.timeControlStatus == .paused { isPlaying = false }
-            if player.timeControlStatus == .playing {
-                isPlaying = true
-                isOver = false
-            }
+        if player.timeControlStatus != .paused {
+            isPlaying = true
+            isOver = false
+        } else if isPlaying, !isLost, player.currentItem?.status == .readyToPlay {
+            isPlaying = false
+            stoppedAt = Date()
         }
         showNowPlaying()
         guard player.timeControlStatus == .playing, !hasStarted else { return }
@@ -320,7 +339,7 @@ final class StreamPlayback: NSObject, ObservableObject {
 
     @objc private func broke(_ notification: Notification) {
         guard notification.object as? AVPlayerItem === player.currentItem, player.currentItem != nil else { return }
-        isLost = true
+        lost()
     }
 
     // MARK: Picture in picture
