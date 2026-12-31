@@ -11,6 +11,6 @@ signer/signer.env
 signer/out/
 signer/asked/
 signer/certs/
-signer/worker/.wrangler/
+.wrangler/
 *.p12
 *.mobileprovision
