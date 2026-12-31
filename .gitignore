@@ -1,0 +1,16 @@
+build/
+DerivedData/
+Payload/
+*.ipa
+*.xcodeproj/
+App/Info.plist
+Tests/Info.plist
+.DS_Store
+__pycache__/
+signer/signer.env
+signer/out/
+signer/asked/
+signer/certs/
+signer/worker/.wrangler/
+*.p12
+*.mobileprovision
