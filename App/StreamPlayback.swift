@@ -131,14 +131,13 @@ final class StreamPlayback: NSObject, ObservableObject {
             try Task.checkCancellation()
             show(state)
             base = state.start ?? 0
-            let item = AVPlayerItem(url: try StreamAPI.media(state.playlist ?? "", at: api.connection.origin))
-            item.preferredForwardBufferDuration = 15
-            if state.subtitleID != nil, let group = try? await item.asset.loadMediaSelectionGroup(for: .legible) {
-                item.select(group.options.first, in: group)
+            let address = try StreamAPI.media(state.playlist ?? "", at: api.connection.origin)
+            var item = try await load(address, captions: state.subtitleID != nil)
+            if item.status == .failed {
+                // One hiccup of the network right here is no reason to give up.
+                try await Task.sleep(for: .seconds(1))
+                item = try await load(address, captions: state.subtitleID != nil)
             }
-            try Task.checkCancellation()
-            player.replaceCurrentItem(with: item)
-            while item.status == .unknown { try await Task.sleep(for: .milliseconds(100)) }
             if item.status == .failed { throw item.error ?? URLError(.cannotDecodeContentData) }
             // A stream that is still growing would start at its end.
             let place = min(time, max(base, reach - 2))
@@ -154,6 +153,18 @@ final class StreamPlayback: NSObject, ObservableObject {
         } catch {
             if !Task.isCancelled { fail(error.localizedDescription) }
         }
+    }
+
+    private func load(_ address: URL, captions: Bool) async throws -> AVPlayerItem {
+        let item = AVPlayerItem(url: address)
+        item.preferredForwardBufferDuration = 15
+        if captions, let group = try? await item.asset.loadMediaSelectionGroup(for: .legible) {
+            item.select(group.options.first, in: group)
+        }
+        try Task.checkCancellation()
+        player.replaceCurrentItem(with: item)
+        while item.status == .unknown { try await Task.sleep(for: .milliseconds(100)) }
+        return item
     }
 
     /// A new stream of the same file doesn't know its length at first.
