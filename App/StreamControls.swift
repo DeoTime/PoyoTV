@@ -12,6 +12,11 @@ struct StreamControls: View {
         let ready, waiting, playing, filling, floating, canFloat: Bool
         let speed: Float
 
+        static func preparing(_ title: String) -> Self {
+            Self(title: title, stream: nil, time: 0, length: 1, buffered: nil, ready: false, waiting: true,
+                 playing: false, filling: false, floating: false, canFloat: false, speed: 1)
+        }
+
         var heading: (name: String, episode: String?) {
             guard let split = title.range(of: " · Episode ", options: .backwards),
                   Int(title[split.upperBound...]) != nil else { return (title, nil) }
@@ -34,12 +39,15 @@ struct StreamControls: View {
             let short = space.size.height < 420
             ZStack {
                 if model.ready {
-                    LinearGradient(stops: [
-                        .init(color: .black.opacity(0.78), location: 0),
-                        .init(color: .black.opacity(0.14), location: 0.26),
-                        .init(color: .black.opacity(0.14), location: 0.7),
-                        .init(color: .black.opacity(0.82), location: 1)
-                    ], startPoint: .top, endPoint: .bottom)
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [.black.opacity(0.8), .black.opacity(0.47), .clear],
+                                       startPoint: .top, endPoint: .bottom)
+                            .frame(height: min(130, space.size.height * 0.28))
+                        Spacer(minLength: 0)
+                        LinearGradient(colors: [.clear, .black.opacity(0.5), .black.opacity(0.82)],
+                                       startPoint: .top, endPoint: .bottom)
+                            .frame(height: min(106, space.size.height * 0.24))
+                    }
                     .ignoresSafeArea().allowsHitTesting(false)
                     transport(small: narrow || short)
                 }
@@ -56,7 +64,6 @@ struct StreamControls: View {
         .foregroundStyle(.white)
         .buttonStyle(.plain)
         .tint(.white)
-        .environment(\.layoutDirection, .leftToRight)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
@@ -69,7 +76,7 @@ struct StreamControls: View {
             .keyboardShortcut(.cancelAction)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: model.heading.name).font(narrow ? .subheadline.bold() : .title3.bold())
-                    .lineLimit(1).truncationMode(.tail)
+                    .lineLimit(narrow ? 2 : 1).minimumScaleFactor(0.9).truncationMode(.tail)
                 if let episode = model.heading.episode {
                     Text(episode).font(narrow ? .caption : .subheadline).foregroundStyle(.white.opacity(0.8))
                 }
@@ -196,7 +203,7 @@ struct StreamControls: View {
 
     private func bottom(narrow: Bool) -> some View {
         HStack(spacing: narrow ? 10 : 16) {
-            Text(StreamPlayback.clock(held ?? model.time))
+            Text(StreamPlayback.clock(model.time))
             StreamTimeline(position: model.time, length: model.length, buffered: model.buffered, held: $held) {
                 perform(.seek($0))
             }
@@ -211,6 +218,7 @@ struct StreamControls: View {
             }
         }
         .lineLimit(1)
+        .environment(\.layoutDirection, .leftToRight)
         .font(narrow ? .caption.monospacedDigit().weight(.medium) : .subheadline.monospacedDigit().weight(.medium))
     }
 }
@@ -273,7 +281,7 @@ struct StreamTimeline: View {
 }
 
 private extension View {
-    /// Done sits where a window that isn't full screen has its close button.
+    /// Keep the player’s close button clear of iPad window controls.
     @ViewBuilder func clearsWindowButtons() -> some View {
         if #available(iOS 26.0, *) { containerCornerOffset(.leading, sizeToFit: true) } else { self }
     }

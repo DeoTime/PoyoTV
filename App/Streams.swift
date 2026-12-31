@@ -65,33 +65,30 @@ struct EpisodePlayer: View {
                 StreamPlayer(selection: selection) {
                     library.note(entry.show, episode: entry.episode)
                 }
+            } else if let connection {
+                ZStack {
+                    if let problem {
+                        StreamWaiting(show: entry.show, message: "Couldn’t open this title", note: problem,
+                                      retry: { attempt += 1 })
+                    } else {
+                        StreamWaiting(show: entry.show,
+                                      message: entry.show.format == "MOVIE" ? "Finding your movie…" : "Finding episode \(entry.episode)…",
+                                      note: "Checking original audio and subtitles")
+                    }
+                    StreamControls(model: .preparing(title), held: .constant(nil)) { action in
+                        if case .close = action { dismiss() }
+                    }
+                }
+                .statusBarHidden(true)
+                .task(id: attempt) { await open(connection) }
             } else {
-                VStack(spacing: 16) {
+                VStack {
                     HStack {
                         Button("Close") { dismiss() }
                         Spacer()
-                        Text(title).font(.headline).lineLimit(1)
-                        Spacer()
                     }.padding()
-                    if let connection {
-                        VStack(spacing: 18) {
-                            Poster(show: entry.show).frame(width: 168)
-                            if let problem {
-                                Text(problem).multilineTextAlignment(.center).frame(maxWidth: 500)
-                                Button("Try Again") { attempt += 1 }.buttonStyle(.borderedProminent)
-                            } else {
-                                ProgressView().controlSize(.large)
-                                Text(entry.show.format == "MOVIE" ? "Finding your movie…" : "Finding episode \(entry.episode)…")
-                                    .font(.title2.bold())
-                                Text("Playback will start as soon as there's enough video.").foregroundStyle(.secondary)
-                            }
-                        }
-                        .frame(maxHeight: .infinity)
-                        .task(id: attempt) { await open(connection) }
-                    } else {
-                        StreamPairing(connection: $connection)
-                    }
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    StreamPairing(connection: $connection)
+                }
             }
         }.preferredColorScheme(.dark).tint(.pink)
     }
@@ -102,7 +99,7 @@ struct EpisodePlayer: View {
         do {
             let result = try await api.episode(show: entry.show.id, number: entry.episode)
             try Task.checkCancellation()
-            selection = StreamSelection(api: api, release: result.id, file: result.file, title: title)
+            selection = StreamSelection(api: api, release: result.id, file: result.file, title: title, show: entry.show)
         } catch {
             guard !Task.isCancelled else { return }
             if (error as? StreamAPI.Failure)?.expired == true {

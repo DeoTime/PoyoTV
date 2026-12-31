@@ -6,6 +6,7 @@ struct StreamSelection: Identifiable {
     let release: Int
     let file: StreamAPI.File
     let title: String
+    var show: Show?
     var id: String { "\(release)/\(file.id)" }
 }
 
@@ -40,12 +41,8 @@ struct StreamPlayer: View {
             PlayerSurface(playback: playback, filling: filling).ignoresSafeArea()
             taps
             if let reason = playback.reason {
-                ContentUnavailableView {
-                    Label("Couldn't Play This Episode", systemImage: "exclamationmark.triangle")
-                } description: { Text(reason) } actions: {
-                    Button("Try Again") { playback.play() }.buttonStyle(.borderedProminent)
-                }
-                .background(.black)
+                StreamWaiting(show: playback.selection.show, message: "Couldn’t play this episode", note: reason,
+                              retry: { playback.play() })
             } else if !playback.isReady {
                 loading
             } else if playback.isWaiting, !isShown {
@@ -120,20 +117,12 @@ struct StreamPlayer: View {
     // MARK: Parts
 
     private var loading: some View {
-        VStack(spacing: 20) {
-            ProgressView().controlSize(.large)
-            Text(playback.stream.map { $0.status == "ready" ? "Starting…" : $0.message } ?? "Connecting to your server…").font(.title3).multilineTextAlignment(.center)
-            if let progress = playback.progress, progress < 1 {
-                ProgressView(value: progress).frame(maxWidth: 340)
-                Text(progress.formatted(.percent.precision(.fractionLength(1))) + " downloaded")
-                    .font(.caption).foregroundStyle(.secondary)
-                Text("You can close this player and return from Downloads.").foregroundStyle(.secondary)
-            }
-        }
-        .padding()
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.black)
-        .allowsHitTesting(false)
+        let moving = playback.time.isFinite && playback.time > 0
+        let message = moving ? "Resuming at \(StreamPlayback.clock(playback.time))…"
+            : playback.stream.map { $0.status == "ready" ? "Starting playback…" : $0.message } ?? "Connecting to your server…"
+        return StreamWaiting(show: moving ? nil : playback.selection.show, message: message,
+                             progress: moving ? nil : (playback.progress ?? playback.selection.file.progress))
+            .allowsHitTesting(false)
     }
 
     private var controls: some View {
