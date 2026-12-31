@@ -57,6 +57,6 @@ struct StreamWaiting: View {
             }
             .frame(width: screen.size.width, height: screen.size.height)
         }
-        .background(.black.ignoresSafeArea())
+        .background { Color.black.ignoresSafeArea() }
     }
 }
