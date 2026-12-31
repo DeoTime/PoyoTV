@@ -6,6 +6,8 @@ struct StreamAPI {
     struct Failure: LocalizedError {
         var text: String
         var expired = false
+        /// The server no longer has what was asked for.
+        var isGone = false
         var errorDescription: String? { text }
     }
 
@@ -72,6 +74,9 @@ struct StreamAPI {
         let original: String?
         let audio, subtitles: [Track]
         let audioID, subtitleID: Int?
+        /// Where in the video the stream begins, and how long the video is. A server from before these leaves them out.
+        var start: Double?
+        var duration: Double?
     }
     struct Pairing: Decodable { let token: String }
     struct Reply: Decodable { let ok: Bool }
@@ -140,7 +145,7 @@ struct StreamAPI {
         guard (200...299).contains(http.statusCode) else {
             let reason = try? JSONDecoder().decode(Problem.self, from: data)
             throw Failure(text: reason?.error ?? "Streaming server returned HTTP \(http.statusCode).",
-                          expired: http.statusCode == 401 && !connection.token.isEmpty)
+                          expired: http.statusCode == 401 && !connection.token.isEmpty, isGone: [401, 404, 410].contains(http.statusCode))
         }
         return try JSONDecoder().decode(Answer.self, from: data)
     }

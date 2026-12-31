@@ -61,5 +61,34 @@ final class StreamsTests: XCTestCase {
         XCTAssertEqual(job.files.first?.size, 4294967296)
         let play = try JSONDecoder().decode(StreamAPI.Playback.self, from: Data(#"{"id":"test","status":"buffering","message":"Waiting for pieces","audio":[],"subtitles":[]}"#.utf8))
         XCTAssertNil(play.playlist)
+        // A server from before skipping says neither.
+        XCTAssertNil(play.start)
+        XCTAssertNil(play.duration)
+        let later = try JSONDecoder().decode(StreamAPI.Playback.self, from: Data(#"{"id":"test","status":"ready","message":"Ready","playlist":"/x","audio":[],"subtitles":[],"start":100.0,"duration":null}"#.utf8))
+        XCTAssertEqual(later.start, 100)
+        XCTAssertNil(later.duration)
+    }
+
+    func testJumpsUseWhatIsHereAndReopenForTheRest() {
+        func move(_ target: Double, base: Double = 100, reach: Double = 200, duration: Double? = 1400, canReopen: Bool = true) -> StreamPlayback.Move {
+            StreamPlayback.move(to: target, base: base, reach: reach, duration: duration, canReopen: canReopen)
+        }
+        XCTAssertEqual(move(150), .within(150))
+        XCTAssertEqual(move(900), .reopen(900))
+        XCTAssertEqual(move(40), .reopen(40))
+        XCTAssertEqual(move(-20), .reopen(0))
+        XCTAssertEqual(move(-20, base: 0), .within(0))
+        // More arrives all the time, so a little past the end waits there.
+        XCTAssertEqual(move(203), .within(200))
+        XCTAssertEqual(move(5000), .reopen(1397))
+        // A server that can't begin elsewhere.
+        XCTAssertEqual(move(900, base: 0, duration: nil, canReopen: false), .within(200))
+    }
+
+    func testTimesAreTheVideosOwn() {
+        XCTAssertEqual(StreamPlayback.clock(0), "0:00")
+        XCTAssertEqual(StreamPlayback.clock(754.9), "12:34")
+        XCTAssertEqual(StreamPlayback.clock(5025), "1:23:45")
+        XCTAssertEqual(StreamPlayback.clock(.nan), "0:00")
     }
 }

@@ -11,131 +11,243 @@ struct StreamSelection: Identifiable {
 
 struct StreamPlayer: View {
     @Environment(\.dismiss) private var dismiss
-    let selection: StreamSelection
-    let didStart: () -> Void
-    @State private var stream: StreamAPI.Playback?
-    @State private var reason: String?
-    @State private var player: AVPlayer?
-    @State private var attempt = 0
-    @State private var language: Int?
-    @State private var captions: Int?
-    @State private var resumeTime: Double = 0
-    @State private var playingNow = false
-    @State private var progress: Double?
+    @StateObject private var playback: StreamPlayback
+    private let didStart: () -> Void
+    @State private var showsControls = true
+    @State private var hiding: Task<Void, Never>?
+    /// Where the bar is held while it is dragged.
+    @State private var held: Double?
+
+    init(selection: StreamSelection, didStart: @escaping () -> Void) {
+        self.init(playback: StreamPlayback(selection), didStart: didStart)
+    }
+
+    init(playback: @autoclosure @escaping @MainActor () -> StreamPlayback, didStart: @escaping () -> Void = {}) {
+        _playback = StateObject(wrappedValue: playback())
+        self.didStart = didStart
+    }
+
+    private var isShown: Bool { showsControls || !playback.isReady || playback.reason != nil }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Button("Done") { dismiss() }
-                Spacer()
-                Text(selection.title).lineLimit(1).truncationMode(.middle).font(.headline)
-                Spacer()
-                if let stream, !stream.audio.isEmpty || !stream.subtitles.isEmpty {
-                    Menu {
-                        if !stream.audio.isEmpty {
-                            Section("Audio") {
-                                ForEach(stream.audio) { track in
-                                    Button { language = track.id; restart() } label: {
-                                        option(track.label, current: stream.audioID == track.id)
-                                    }
-                                }
-                            }
-                        }
-                        if !stream.subtitles.isEmpty {
-                            Section("Subtitles") {
-                                Button { captions = -1; restart() } label: {
-                                    option("Off", current: stream.subtitleID == nil)
-                                }
-                                ForEach(stream.subtitles) { track in
-                                    Button { captions = track.id; restart() } label: {
-                                        option(track.label, current: stream.subtitleID == track.id)
-                                    }
-                                }
-                            }
-                        }
-                    } label: { Label("Tracks", systemImage: "captions.bubble") }
-                }
-            }.padding().background(.ultraThinMaterial)
-            if let reason {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            PlayerSurface(playback: playback).ignoresSafeArea()
+            taps
+            if let reason = playback.reason {
                 ContentUnavailableView {
                     Label("Couldn't Play This Episode", systemImage: "exclamationmark.triangle")
                 } description: { Text(reason) } actions: {
-                    Button("Try Again") { restart() }.buttonStyle(.borderedProminent)
+                    Button("Try Again") { playback.play() }.buttonStyle(.borderedProminent)
                 }
-            } else if let player {
-                VideoPlayer(player: player)
-                    .ignoresSafeArea(edges: .bottom)
-                    .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime, object: player.currentItem)) { _ in
-                        reason = "Playback stopped. Check the download and try again."
-                    }
-            } else {
-                VStack(spacing: 20) {
-                    ProgressView().controlSize(.large)
-                    Text(stream?.message ?? "Connecting to your server…").font(.title3).multilineTextAlignment(.center)
-                    if let progress {
-                        ProgressView(value: progress).frame(maxWidth: 340)
-                        Text(progress.formatted(.percent.precision(.fractionLength(1))) + " downloaded")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Text("You can close this player and return from Downloads.").foregroundStyle(.secondary)
-                }.padding().frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(.black)
+            } else if !playback.isReady {
+                loading
+            } else if playback.isWaiting, !isShown {
+                ProgressView().controlSize(.large)
             }
+            // Only faded out: a menu that is open belongs to a button in here.
+            controls
+                .opacity(isShown ? 1 : 0)
+                .allowsHitTesting(isShown)
+                .accessibilityHidden(!isShown)
         }
-        .background(.black).preferredColorScheme(.dark).tint(.pink)
-        .task(id: attempt) { await prepare() }
-        .onDisappear { player?.pause(); player = nil }
+        .animation(.easeOut(duration: 0.2), value: isShown)
+        .statusBarHidden(!isShown)
+        .persistentSystemOverlays(isShown ? .automatic : .hidden)
+        .preferredColorScheme(.dark)
+        .tint(.pink)
+        .onAppear {
+            playback.didStart = didStart
+            playback.open()
+        }
+        .onDisappear {
+            hiding?.cancel()
+            playback.close()
+        }
+        .onChange(of: playback.isReady) { touch() }
+        .onChange(of: playback.isPlaying) { touch() }
     }
 
-    @ViewBuilder private func option(_ title: String, current: Bool) -> some View {
-        if current { Label(title, systemImage: "checkmark") } else { Text(title) }
+    // MARK: Tapping
+
+    private var taps: some View {
+        HStack(spacing: 0) {
+            half(-10)
+            half(10)
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
     }
 
-    private func restart() {
-        if let t = player?.currentTime().seconds, t.isFinite, t > 0 { resumeTime = t }
-        player?.pause()
-        player = nil; stream = nil; reason = nil; attempt += 1
-    }
-
-    private func prepare() async {
-        let api = selection.api
-        var request = ["id": selection.release, "file": selection.file.id]
-        if let language { request["audio"] = language }
-        if let captions { request["subtitle"] = captions }
-        do {
-            var state: StreamAPI.Playback = try await api.call("play", method: "POST", body: request)
-            var ticks = 0
-            while !Task.isCancelled {
-                stream = state
-                if state.status == "failed" { reason = state.message; return }
-                if state.status == "ready", let path = state.playlist {
-                    let url = try StreamAPI.media(path, at: api.connection.origin)
-                    let item = AVPlayerItem(url: url)
-                    item.preferredForwardBufferDuration = 15
-                    let next = AVPlayer(playerItem: item)
-                    player = next
-                    // Event playlists normally start at the live edge. An episode starts at the beginning.
-                    await next.seek(to: CMTime(seconds: resumeTime, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
-                    try Task.checkCancellation()
-                    next.play()
-                    while !Task.isCancelled {
-                        if item.status == .failed {
-                            reason = item.error?.localizedDescription ?? "Could not open this video stream."
-                            return
-                        }
-                        if !playingNow, next.timeControlStatus == .playing { playingNow = true; didStart() }
-                        try await Task.sleep(for: .seconds(1))
-                    }
-                    return
-                }
-                if ticks % 3 == 0, let shelf: StreamAPI.Shelf = try? await api.call("jobs") {
-                    progress = shelf.jobs.first { $0.id == selection.release }?.files.first { $0.id == selection.file.id }?.progress
-                }
-                ticks += 1
-                try await Task.sleep(for: .seconds(2))
-                state = try await api.call("play/" + state.id)
+    private func half(_ seconds: Double) -> some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) { act { playback.skip(seconds) } }
+            .onTapGesture {
+                if showsControls, playback.isReady { showsControls = false } else { touch() }
             }
-        } catch {
-            if !Task.isCancelled { reason = error.localizedDescription }
+    }
+
+    private func act(_ action: () -> Void) {
+        action()
+        touch()
+    }
+
+    /// Shows the controls, and hides them again after a while if it plays.
+    private func touch() {
+        showsControls = true
+        hiding?.cancel()
+        hiding = Task {
+            try? await Task.sleep(for: .seconds(4))
+            if !Task.isCancelled, playback.isPlaying, playback.isReady, held == nil { showsControls = false }
         }
     }
+
+    // MARK: Parts
+
+    private var loading: some View {
+        VStack(spacing: 20) {
+            ProgressView().controlSize(.large)
+            Text(playback.stream?.message ?? "Connecting to your server…").font(.title3).multilineTextAlignment(.center)
+            if let progress = playback.progress, progress < 1 {
+                ProgressView(value: progress).frame(maxWidth: 340)
+                Text(progress.formatted(.percent.precision(.fractionLength(1))) + " downloaded")
+                    .font(.caption).foregroundStyle(.secondary)
+                Text("You can close this player and return from Downloads.").foregroundStyle(.secondary)
+            }
+        }
+        .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.black)
+        .allowsHitTesting(false)
+    }
+
+    private var controls: some View {
+        VStack {
+            top
+            Spacer()
+            if playback.isReady { middle }
+            Spacer()
+            if playback.reason == nil { bottom }
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 12)
+        .background {
+            if playback.isReady {
+                LinearGradient(colors: [.black.opacity(0.7), .black.opacity(0.2), .black.opacity(0.2), .black.opacity(0.8)],
+                               startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+            }
+        }
+        .foregroundStyle(.white)
+    }
+
+    private var top: some View {
+        HStack(spacing: 20) {
+            Button("Done") { dismiss() }.font(.headline).keyboardShortcut(.cancelAction)
+            Text(playback.selection.title).font(.headline).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity)
+            if let stream = playback.stream, stream.audio.count > 1 || !stream.subtitles.isEmpty { tracks(stream) }
+            speed
+            AirPlayButton().frame(width: 32, height: 32)
+            if playback.canFloat {
+                Button("Picture in Picture", systemImage: playback.isFloating ? "pip.exit" : "pip.enter") { act(playback.toggleFloating) }
+                    .labelStyle(.iconOnly)
+            }
+        }
+        .font(.title3)
+    }
+
+    private func tracks(_ stream: StreamAPI.Playback) -> some View {
+        Menu {
+            Picker("Audio", selection: Binding(get: { stream.audioID }, set: { if let id = $0 { playback.chooseAudio(id) } })) {
+                ForEach(stream.audio) { Text($0.label).tag(Int?.some($0.id)) }
+            }.pickerStyle(.inline)
+            if !stream.subtitles.isEmpty {
+                Picker("Subtitles", selection: Binding(get: { stream.subtitleID }, set: { playback.chooseCaptions($0) })) {
+                    Text("Off").tag(Int?.none)
+                    ForEach(stream.subtitles) { Text($0.label).tag(Int?.some($0.id)) }
+                }.pickerStyle(.inline)
+            }
+        } label: { Label("Audio and Subtitles", systemImage: "captions.bubble").labelStyle(.iconOnly) }
+    }
+
+    private var speed: some View {
+        Menu {
+            Picker("Speed", selection: Binding(get: { playback.rate }, set: { playback.setRate($0) })) {
+                ForEach([Float(0.75), 1, 1.25, 1.5], id: \.self) { Text("\($0.formatted())×").tag($0) }
+            }
+        } label: { Label("Speed", systemImage: "gauge.with.dots.needle.50percent").labelStyle(.iconOnly) }
+    }
+
+    private var middle: some View {
+        HStack(spacing: 64) {
+            Button("Back 10 Seconds", systemImage: "gobackward.10") { act { playback.skip(-10) } }
+                .keyboardShortcut(.leftArrow, modifiers: [])
+            Button(playback.isPlaying ? "Pause" : "Play", systemImage: playback.isPlaying ? "pause.fill" : "play.fill") { act(playback.toggle) }
+                .font(.system(size: 60))
+                .frame(width: 72, height: 72)
+                .opacity(playback.isWaiting ? 0 : 1)
+                .overlay { if playback.isWaiting { ProgressView().controlSize(.large).allowsHitTesting(false) } }
+                .keyboardShortcut(.space, modifiers: [])
+            Button("Forward 10 Seconds", systemImage: "goforward.10") { act { playback.skip(10) } }
+                .keyboardShortcut(.rightArrow, modifiers: [])
+        }
+        .labelStyle(.iconOnly)
+        .font(.system(size: 40))
+    }
+
+    private var bottom: some View {
+        HStack(spacing: 16) {
+            Text(StreamPlayback.clock(held ?? playback.time))
+            Slider(value: Binding(get: { min(held ?? playback.time, playback.length) }, set: { held = $0 }), in: 0...playback.length) {
+                Text("Position")
+            } onEditingChanged: { isHeld in
+                if isHeld {
+                    held = held ?? playback.time
+                    hiding?.cancel()
+                } else {
+                    if let held { playback.seek(to: held) }
+                    held = nil
+                    touch()
+                }
+            }
+            .accessibilityValue(StreamPlayback.clock(playback.time))
+            if let duration = playback.duration { Text(StreamPlayback.clock(duration)) }
+        }
+        .font(.subheadline.monospacedDigit())
+        .disabled(playback.stream?.status != "ready")
+    }
+}
+
+/// The picture itself.
+private struct PlayerSurface: UIViewRepresentable {
+    let playback: StreamPlayback
+
+    final class Surface: UIView {
+        override class var layerClass: AnyClass { AVPlayerLayer.self }
+        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+    }
+
+    func makeUIView(context: Context) -> Surface {
+        let view = Surface()
+        view.isUserInteractionEnabled = false
+        playback.attach(view.playerLayer)
+        return view
+    }
+
+    func updateUIView(_ view: Surface, context: Context) {}
+}
+
+private struct AirPlayButton: UIViewRepresentable {
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let view = AVRoutePickerView()
+        view.prioritizesVideoDevices = true
+        view.tintColor = .white
+        view.activeTintColor = .systemPink
+        return view
+    }
+
+    func updateUIView(_ view: AVRoutePickerView, context: Context) {}
 }
