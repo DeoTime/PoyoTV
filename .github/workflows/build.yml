@@ -85,6 +85,8 @@ jobs:
       - name: Test
         shell: bash
         run: |
+          # On a slow machine the simulator would otherwise still be starting while the tests run.
+          xcrun simctl bootstatus "$SIMULATOR" -b > /dev/null
           xcodebuild test -project PoyoTV.xcodeproj -scheme PoyoTV -destination "platform=iOS Simulator,id=$SIMULATOR" \
             -derivedDataPath DerivedData COMPILER_INDEX_STORE_ENABLE=NO -parallel-testing-enabled NO \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 120 -collect-test-diagnostics never 2>&1 | tee test.log
