@@ -120,15 +120,19 @@ struct StreamPlayer: View {
         let moving = playback.time.isFinite && playback.time > 0
         let message = moving ? "Resuming at \(StreamPlayback.clock(playback.time))…"
             : playback.stream.map { $0.status == "ready" ? "Starting playback…" : $0.message } ?? "Connecting to your server…"
-        return StreamWaiting(show: moving ? nil : playback.selection.show, message: message,
-                             progress: moving ? nil : (playback.progress ?? playback.selection.file.progress))
+        // After a jump the server says what it is doing below that.
+        let note = moving ? playback.stream.flatMap { $0.status == "ready" ? nil : $0.message } : nil
+        return StreamWaiting(show: moving ? nil : playback.selection.show, message: message, note: note,
+                             progress: playback.progress ?? (moving ? nil : playback.selection.file.progress))
             .allowsHitTesting(false)
     }
 
     private var controls: some View {
         let model = StreamControls.Model(title: playback.selection.title, stream: playback.stream,
                                          time: playback.time, length: playback.length, buffered: playback.buffered,
-                                         ready: playback.isReady, waiting: playback.isWaiting,
+                                         ready: playback.isReady,
+                                         canSeek: playback.isReady || (playback.reason == nil && playback.canSeek && playback.duration != nil),
+                                         waiting: playback.isWaiting,
                                          playing: playback.isPlaying, filling: filling,
                                          floating: playback.isFloating, canFloat: playback.canFloat, speed: playback.rate)
         return StreamControls(model: model, held: $held) { action in

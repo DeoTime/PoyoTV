@@ -9,13 +9,18 @@ struct StreamControls: View {
         let time: Double
         let length: Double
         let buffered: ClosedRange<Double>?
-        let ready, waiting, playing, filling, floating, canFloat: Bool
+        let ready: Bool
+        /// The bar also works while a stream reopens, so that a wrong jump can be corrected.
+        let canSeek: Bool
+        let waiting, playing, filling, floating, canFloat: Bool
         let speed: Float
 
         static func preparing(_ title: String) -> Self {
-            Self(title: title, stream: nil, time: 0, length: 1, buffered: nil, ready: false, waiting: true,
+            Self(title: title, stream: nil, time: 0, length: 1, buffered: nil, ready: false, canSeek: false, waiting: true,
                  playing: false, filling: false, floating: false, canFloat: false, speed: 1)
         }
+
+        var hasTracks: Bool { stream.map { !$0.subtitles.isEmpty || $0.audio.count > 1 } ?? false }
 
         var heading: (name: String, episode: String?) {
             guard let split = title.range(of: " · Episode ", options: .backwards),
@@ -44,7 +49,7 @@ struct StreamControls: View {
                                        startPoint: .top, endPoint: .bottom)
                             .frame(height: min(130, space.size.height * 0.28))
                         Spacer(minLength: 0)
-                        LinearGradient(colors: [.clear, .black.opacity(0.5), .black.opacity(0.82)],
+                        LinearGradient(colors: [.clear, .black.opacity(0.7), .black.opacity(0.82)],
                                        startPoint: .top, endPoint: .bottom)
                             .frame(height: min(106, space.size.height * 0.24))
                     }
@@ -54,7 +59,7 @@ struct StreamControls: View {
                 VStack(spacing: 0) {
                     top(narrow: narrow).clearsWindowButtons()
                     Spacer(minLength: 0)
-                    if model.ready { bottom(narrow: narrow) }
+                    if model.canSeek { bottom(narrow: narrow) }
                 }
                 .padding(.horizontal, narrow ? 14 : 28)
                 .padding(.vertical, short ? 4 : 16)
@@ -84,31 +89,37 @@ struct StreamControls: View {
             .accessibilityElement(children: .combine)
             .shadow(color: .black.opacity(0.65), radius: 5)
             .frame(maxWidth: .infinity, alignment: .leading)
-            if model.ready {
+            // The tracks stay while it loads or after it failed: another one may be the way out.
+            if model.ready || model.hasTracks {
                 HStack(spacing: 2) {
                     if narrow {
                         Menu {
                             trackOptions
-                            speedOptions
-                            if model.canFloat { floatingButton }
-                            fitButton
+                            if model.ready {
+                                speedOptions
+                                if model.canFloat { floatingButton }
+                                fitButton
+                            }
                         } label: { icon("ellipsis") }
                         .accessibilityLabel("Playback options")
-                        AirPlayButton().frame(width: 44, height: 44)
+                        if model.ready { AirPlayButton().frame(width: 44, height: 44) }
                     } else {
-                        if let stream = model.stream, !stream.subtitles.isEmpty || stream.audio.count > 1 {
+                        if model.hasTracks {
                             Menu { trackOptions } label: {
-                                icon(stream.subtitleID == nil ? "captions.bubble" : "captions.bubble.fill")
+                                icon(model.stream?.subtitleID == nil ? "captions.bubble" : "captions.bubble.fill")
                             }.accessibilityLabel("Audio and subtitles")
                         }
-                        Menu { speedOptions } label: {
-                            Text("\(model.speed.formatted())×").font(.subheadline.bold())
-                                .monospacedDigit().frame(minWidth: 44, minHeight: 44)
-                                .contentShape(Rectangle())
-                        }.accessibilityLabel("Playback speed").accessibilityValue("\(model.speed.formatted()) times")
-                        AirPlayButton().frame(width: 44, height: 44)
-                        if model.canFloat { floatingButton.labelStyle(.iconOnly) }
-                        fitButton.labelStyle(.iconOnly)
+                        if model.ready {
+                            Menu { speedOptions } label: {
+                                Text("\(model.speed.formatted())×").font(.subheadline.bold())
+                                    .monospacedDigit().lineLimit(1).fixedSize()
+                                    .frame(minWidth: 44, minHeight: 44)
+                                    .contentShape(Rectangle())
+                            }.accessibilityLabel("Playback speed").accessibilityValue("\(model.speed.formatted()) times")
+                            AirPlayButton().frame(width: 44, height: 44)
+                            if model.canFloat { floatingButton.labelStyle(.iconOnly) }
+                            fitButton.labelStyle(.iconOnly)
+                        }
                     }
                 }
                 .padding(.horizontal, 6)
@@ -258,6 +269,7 @@ struct StreamTimeline: View {
                 if let held {
                     Text(StreamPlayback.clock(held)).font(.subheadline.monospacedDigit().bold())
                         .frame(width: 86, height: 34).background(.black.opacity(0.8), in: Capsule())
+                        .overlay(Capsule().strokeBorder(.white.opacity(0.22)))
                         .offset(x: max(0, min(width - 86, progress - 43)), y: -36)
                 }
             }

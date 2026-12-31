@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Shared by the episode lookup and the player's first buffer. No timeline until a seek is possible.
+/// Shared by the episode lookup and the player while it loads.
 struct StreamWaiting: View {
     let show: Show?
     let message: String
@@ -58,5 +58,6 @@ struct StreamWaiting: View {
             .frame(width: screen.size.width, height: screen.size.height)
         }
         .background { Color.black.ignoresSafeArea() }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 }
