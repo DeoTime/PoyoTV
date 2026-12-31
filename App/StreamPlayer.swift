@@ -16,6 +16,7 @@ struct StreamPlayer: View {
     @StateObject private var playback: StreamPlayback
     private let didStart: () -> Void
     @State private var showsControls = true
+    @State private var filling = false
     @State private var hiding: Task<Void, Never>?
     /// Where the bar is held while it is dragged.
     @State private var held: Double?
@@ -36,7 +37,7 @@ struct StreamPlayer: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            PlayerSurface(playback: playback).ignoresSafeArea()
+            PlayerSurface(playback: playback, filling: filling).ignoresSafeArea()
             taps
             if let reason = playback.reason {
                 ContentUnavailableView {
@@ -57,7 +58,7 @@ struct StreamPlayer: View {
                 .accessibilityHidden(!isShown)
         }
         .animation(.easeOut(duration: 0.2), value: isShown)
-        .statusBarHidden(!isShown)
+        .statusBarHidden(true)
         .persistentSystemOverlays(isShown ? .automatic : .hidden)
         .preferredColorScheme(.dark)
         .tint(.pink)
@@ -69,7 +70,13 @@ struct StreamPlayer: View {
             hiding?.cancel()
             playback.close()
         }
-        .onChange(of: playback.isReady) { touch() }
+        .onChange(of: playback.isReady) {
+            if !playback.isReady { held = nil }
+            touch()
+        }
+        .onChange(of: held != nil) {
+            if held != nil { hiding?.cancel() } else { touch() }
+        }
         .onChange(of: playback.isPlaying) { touch() }
         .onChange(of: playback.reason) { held = nil }
         .accessibilityAction(.escape) { dismiss() }
@@ -130,124 +137,31 @@ struct StreamPlayer: View {
     }
 
     private var controls: some View {
-        VStack {
-            top.clearsWindowButtons()
-            Spacer()
-            if playback.isReady { middle }
-            Spacer()
-            if playback.reason == nil { bottom }
-        }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 12)
-        .background {
-            if playback.isReady {
-                LinearGradient(colors: [.black.opacity(0.7), .black.opacity(0.2), .black.opacity(0.2), .black.opacity(0.8)],
-                               startPoint: .top, endPoint: .bottom)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
+        let model = StreamControls.Model(title: playback.selection.title, stream: playback.stream,
+                                         time: playback.time, length: playback.length, buffered: playback.buffered,
+                                         ready: playback.isReady, waiting: playback.isWaiting,
+                                         playing: playback.isPlaying, filling: filling,
+                                         floating: playback.isFloating, canFloat: playback.canFloat, speed: playback.rate)
+        return StreamControls(model: model, held: $held) { action in
+            switch action {
+            case .close: dismiss()
+            case .toggle: act(playback.toggle)
+            case .fill: act { filling.toggle() }
+            case .float: act(playback.toggleFloating)
+            case .skip(let seconds): act { playback.skip(seconds) }
+            case .seek(let seconds): act { playback.seek(to: seconds) }
+            case .audio(let id): act { playback.chooseAudio(id) }
+            case .captions(let id): act { playback.chooseCaptions(id) }
+            case .speed(let value): act { playback.setRate(value) }
             }
         }
-        .foregroundStyle(.white)
-    }
-
-    private var top: some View {
-        HStack(spacing: 20) {
-            Button("Done") { dismiss() }.font(.headline).keyboardShortcut(.cancelAction)
-            Text(playback.selection.title).font(.headline).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity)
-            if let stream = playback.stream, stream.audio.count > 1 || !stream.subtitles.isEmpty { tracks(stream) }
-            speed
-            AirPlayButton().frame(width: 32, height: 32)
-            if playback.canFloat {
-                Button("Picture in Picture", systemImage: playback.isFloating ? "pip.exit" : "pip.enter") { act(playback.toggleFloating) }
-                    .labelStyle(.iconOnly)
-            }
-        }
-        .font(.title3)
-    }
-
-    private func tracks(_ stream: StreamAPI.Playback) -> some View {
-        Menu {
-            Picker("Audio", selection: Binding(get: { stream.audioID }, set: { if let id = $0 { playback.chooseAudio(id) } })) {
-                ForEach(stream.audio) { Text($0.label).tag(Int?.some($0.id)) }
-            }.pickerStyle(.inline)
-            if !stream.subtitles.isEmpty {
-                Picker("Subtitles", selection: Binding(get: { stream.subtitleID }, set: { playback.chooseCaptions($0) })) {
-                    Text("Off").tag(Int?.none)
-                    ForEach(stream.subtitles) { Text($0.label).tag(Int?.some($0.id)) }
-                }.pickerStyle(.inline)
-            }
-        } label: { Label("Audio and Subtitles", systemImage: "captions.bubble").labelStyle(.iconOnly) }
-    }
-
-    private var speed: some View {
-        Menu {
-            Picker("Speed", selection: Binding(get: { playback.rate }, set: { playback.setRate($0) })) {
-                ForEach([Float(0.75), 1, 1.25, 1.5], id: \.self) { Text("\($0.formatted())×").tag($0) }
-            }
-        } label: { Label("Speed", systemImage: "gauge.with.dots.needle.50percent").labelStyle(.iconOnly) }
-    }
-
-    private var middle: some View {
-        HStack(spacing: 64) {
-            Button("Back 10 Seconds", systemImage: "gobackward.10") { act { playback.skip(-10) } }
-                .keyboardShortcut(.leftArrow, modifiers: [])
-            Button { act(playback.toggle) } label: {
-                // Only the symbol goes while it waits: a button that can't be seen can't be tapped either.
-                ZStack {
-                    Image(systemName: playback.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 60))
-                        .opacity(playback.isWaiting ? 0 : 1)
-                    if playback.isWaiting { ProgressView().controlSize(.large) }
-                }
-                .frame(width: 72, height: 72)
-                .contentShape(Rectangle())
-            }
-                .accessibilityLabel(playback.isPlaying ? "Pause" : "Play")
-                .keyboardShortcut(.space, modifiers: [])
-            Button("Forward 10 Seconds", systemImage: "goforward.10") { act { playback.skip(10) } }
-                .keyboardShortcut(.rightArrow, modifiers: [])
-        }
-        .labelStyle(.iconOnly)
-        .font(.system(size: 40))
-    }
-
-    private var bottom: some View {
-        HStack(spacing: 16) {
-            Text(StreamPlayback.clock(held ?? playback.time))
-            Slider(value: Binding(get: { min(held ?? playback.time, playback.length) }, set: { held = $0 }), in: 0...playback.length) {
-                Text("Position")
-            } onEditingChanged: { isHeld in
-                if isHeld {
-                    held = held ?? playback.time
-                    hiding?.cancel()
-                } else {
-                    if let held { playback.seek(to: held) }
-                    held = nil
-                    touch()
-                }
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Position")
-            .accessibilityValue(StreamPlayback.clock(playback.time))
-            .accessibilityAdjustableAction { direction in act { playback.skip(direction == .increment ? 10 : -10) } }
-            if let duration = playback.duration { Text(StreamPlayback.clock(duration)) }
-        }
-        .font(.subheadline.monospacedDigit())
-        // Without the length, the bar would lead to the wrong place.
-        .disabled(!playback.isReady && (!playback.canSeek || playback.duration == nil))
-    }
-}
-
-private extension View {
-    /// Done sits where a window that isn't full screen has its close button.
-    @ViewBuilder func clearsWindowButtons() -> some View {
-        if #available(iOS 26.0, *) { containerCornerOffset(.leading, sizeToFit: true) } else { self }
     }
 }
 
 /// The picture itself.
 private struct PlayerSurface: UIViewRepresentable {
     let playback: StreamPlayback
+    let filling: Bool
 
     final class Surface: UIView {
         override class var layerClass: AnyClass { AVPlayerLayer.self }
@@ -261,17 +175,8 @@ private struct PlayerSurface: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ view: Surface, context: Context) {}
-}
-
-private struct AirPlayButton: UIViewRepresentable {
-    func makeUIView(context: Context) -> AVRoutePickerView {
-        let view = AVRoutePickerView()
-        view.prioritizesVideoDevices = true
-        view.tintColor = .white
-        view.activeTintColor = .systemPink
-        return view
+    func updateUIView(_ view: Surface, context: Context) {
+        let gravity: AVLayerVideoGravity = filling ? .resizeAspectFill : .resizeAspect
+        if view.playerLayer.videoGravity != gravity { view.playerLayer.videoGravity = gravity }
     }
-
-    func updateUIView(_ view: AVRoutePickerView, context: Context) {}
 }

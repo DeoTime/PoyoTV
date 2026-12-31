@@ -2,6 +2,7 @@ PoyoTV is an iPad app for browsing anime and watching through miruro.tv or a pai
 
 - **Search** opens an anime page with artwork, rating, premiere date, studio, synopsis and episodes.
 - Tap **Play** or an episode number. Your paired server finds a matching video and starts streaming as it downloads. For season collections it requests the chosen episode.
+- The full-screen player keeps the title and episode together and shows what has buffered on its timeline. Drag for a time preview. Use **Fill screen** to crop the edges or **Fit entire picture** to keep the original framing.
 - The player has play and pause, 10 seconds back and forward (also by double-tapping a side), a bar to go anywhere in the episode, speed, audio and subtitle choice, picture in picture and AirPlay. The time shown is the place in the episode. Space and the arrow keys work too. Going past what is ready needs a server that can start there.
 - Pair once in **Streams** or from the player. Your iPad saves its device key in Keychain. **Streams → Downloads** has progress, pause, resume and removal controls.
 - Your server uses qBittorrent, which uploads to peers. Play only material you have permission to share.

@@ -72,6 +72,18 @@ final class StreamPlayback: NSObject, ObservableObject {
         let end = player.currentItem?.seekableTimeRanges.last?.timeRangeValue.end.seconds ?? 0
         return base + (end.isFinite ? end : 0)
     }
+    /// The local buffer uses stream time. The timeline uses episode time, including after a seek.
+    var buffered: ClosedRange<Double>? {
+        guard isReady, let ranges = player.currentItem?.loadedTimeRanges else { return nil }
+        for value in ranges {
+            let start = base + value.timeRangeValue.start.seconds
+            let end = base + value.timeRangeValue.end.seconds
+            if start.isFinite, end.isFinite, start <= time + 0.5, time <= end, start <= end {
+                return start...end
+            }
+        }
+        return nil
+    }
     /// What the bar runs to.
     var length: Double { max(duration ?? reach, time, 1) }
 
