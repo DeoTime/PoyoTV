@@ -13,7 +13,11 @@ targets:
   PoyoTV:
     type: application
     platform: iOS
-    sources: [App]
+    sources:
+      - path: App
+      # From tools/get_ublock.sh, as a folder, because the extension finds its files by their paths.
+      - path: uBlock
+        type: folder
     info:
       path: App/Info.plist
       properties:

@@ -5,6 +5,9 @@ final class WebViewController: UIViewController {
     let webView: WKWebView
     let notice = UIButton(configuration: .filled())
     let errorView = UIStackView()
+    let blocker: Blocking?
+    let blockerButton = UIButton(configuration: .plain())
+    private let spinner = UIActivityIndicatorView(style: .large)
     private let errorLabel = UILabel()
     private let refresh = UIRefreshControl()
 
@@ -20,11 +23,15 @@ final class WebViewController: UIViewController {
     private var noticeURL: URL?
     private var isCheckingForUpdate = false
     private var hasCheckedAtLaunch = false
+    private var hasBlockerSettled = false
 
     /// The tests pass false, so that nothing is fetched.
     init(opensAtLaunch: Bool = true) {
         self.opensAtLaunch = opensAtLaunch
-        webView = WKWebView(frame: .zero, configuration: Self.configuration())
+        blocker = Blockers.make(isPersistent: opensAtLaunch)
+        let configuration = Self.configuration()
+        blocker?.attach(to: configuration)
+        webView = WKWebView(frame: .zero, configuration: configuration)
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -61,6 +68,7 @@ final class WebViewController: UIViewController {
 
         setUpErrorView()
         setUpNotice()
+        setUpBlockerButton()
         layOut()
 
         guard opensAtLaunch else { return }
@@ -73,7 +81,11 @@ final class WebViewController: UIViewController {
             self, selector: #selector(cameToForeground),
             name: UIApplication.willEnterForegroundNotification, object: nil
         )
-        openPage(Site.lastPage ?? Site.home)
+        spinner.startAnimating()
+        Task {
+            await startBlocker()
+            openPage(Site.lastPage ?? Site.home)
+        }
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -81,6 +93,39 @@ final class WebViewController: UIViewController {
         guard opensAtLaunch, !hasCheckedAtLaunch else { return }
         hasCheckedAtLaunch = true
         checkForUpdate()
+    }
+
+    // MARK: Blocking
+
+    /// Comes back when uBlock runs, so that the first page is already filtered. Without it, or if it hangs, the site opens anyway.
+    func startBlocker() async {
+        guard let blocker else { return }
+        blocker.onChange = { [weak self] in self?.showBlockerButton() }
+        Task {
+            do {
+                try await blocker.start(in: self, webView: webView)
+            } catch {
+                showNotice("uBlock couldn't start", error.localizedDescription)
+            }
+            hasBlockerSettled = true
+        }
+        for _ in 0..<150 where !hasBlockerSettled { try? await Task.sleep(nanoseconds: 100_000_000) }
+    }
+
+    private func setUpBlockerButton() {
+        blockerButton.isHidden = true
+        blockerButton.alpha = 0.7
+        blockerButton.accessibilityLabel = "uBlock Origin Lite"
+        blockerButton.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            self.blocker?.showPopup(from: self.blockerButton)
+        }, for: .touchUpInside)
+    }
+
+    private func showBlockerButton() {
+        let icon = blocker?.icon
+        blockerButton.configuration?.image = icon?.withRenderingMode(.alwaysOriginal)
+        blockerButton.isHidden = icon == nil
     }
 
     // MARK: Loading
@@ -107,6 +152,7 @@ final class WebViewController: UIViewController {
 
     private func showError(_ text: String) {
         refresh.endRefreshing()
+        spinner.stopAnimating()
         errorLabel.text = text + "\n\nIf the site has moved, Find Working Address asks it where it is now."
         errorView.isHidden = false
     }
@@ -114,8 +160,13 @@ final class WebViewController: UIViewController {
     // MARK: Other sites
 
     private func handleOutsideLink(_ url: URL) {
+        showNotice("Blocked \(url.host ?? url.scheme ?? "a link")", "Tap to open it in Safari", opening: url)
+    }
+
+    private func showNotice(_ title: String, _ subtitle: String, opening url: URL? = nil) {
         noticeURL = url
-        notice.configuration?.title = "Blocked \(url.host ?? url.scheme ?? "a link")"
+        notice.configuration?.title = title
+        notice.configuration?.subtitle = subtitle
         notice.isHidden = false
         noticeTimer?.invalidate()
         noticeTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: false) { [weak self] _ in
@@ -203,19 +254,17 @@ final class WebViewController: UIViewController {
     private func setUpNotice() {
         notice.configuration?.baseBackgroundColor = .darkGray
         notice.configuration?.baseForegroundColor = .white
-        notice.configuration?.subtitle = "Tap to open it in Safari"
         notice.configuration?.titleAlignment = .center
         notice.configuration?.cornerStyle = .large
         notice.isHidden = true
         notice.addAction(UIAction { [weak self] _ in
-            guard let self, let url = self.noticeURL else { return }
-            self.notice.isHidden = true
-            UIApplication.shared.open(url)
+            self?.notice.isHidden = true
+            if let url = self?.noticeURL { UIApplication.shared.open(url) }
         }, for: .touchUpInside)
     }
 
     private func layOut() {
-        for subview in [webView, errorView, notice] {
+        for subview in [webView, spinner, errorView, blockerButton, notice] {
             subview.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(subview)
         }
@@ -229,6 +278,10 @@ final class WebViewController: UIViewController {
             errorView.centerYAnchor.constraint(equalTo: safe.centerYAnchor),
             errorView.widthAnchor.constraint(lessThanOrEqualToConstant: 480),
             errorView.widthAnchor.constraint(lessThanOrEqualTo: safe.widthAnchor),
+            spinner.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
+            spinner.centerYAnchor.constraint(equalTo: safe.centerYAnchor),
+            blockerButton.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -4),
+            blockerButton.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -8),
             notice.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
             notice.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -24),
             notice.widthAnchor.constraint(lessThanOrEqualTo: safe.widthAnchor, constant: -32)
@@ -266,7 +319,8 @@ extension WebViewController: WKNavigationDelegate {
 
         let scheme = url.scheme?.lowercased() ?? ""
         let isInternal = ["about", "blob", "data"].contains(scheme)
-        guard target.isMainFrame else { return isInternal || ["http", "https"].contains(scheme) ? .allow : .cancel }
+        // uBlock's element picker is a frame of its own in the page.
+        guard target.isMainFrame else { return isInternal || ["http", "https", Blockers.scheme].contains(scheme) ? .allow : .cancel }
 
         if isInternal || Site.opensInApp(url) {
             if isFinding, let found = Site.found(url) {
@@ -301,10 +355,13 @@ extension WebViewController: WKNavigationDelegate {
         isOpening = false
         isFinding = false
         errorView.isHidden = true
+        spinner.stopAnimating()
+        blocker?.pageChanged()
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         refresh.endRefreshing()
+        blocker?.pageChanged()
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
