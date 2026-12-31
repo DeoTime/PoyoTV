@@ -1,5 +1,6 @@
 import AVKit
 import MediaPlayer
+import UIKit
 
 /// Plays one video from the paired server. Every time here is a place in the video itself:
 /// the server can begin its stream anywhere in it, and the player only counts from there.
@@ -32,7 +33,9 @@ final class StreamPlayback: NSObject, ObservableObject {
     private var audio: Int?
     private var captions: Int?
     private var work: Task<Void, Never>?
-    private var openedAt = Date.distantPast
+    private var readyAt = Date.distantPast
+    private var isClosed = false
+    private var background = UIBackgroundTaskIdentifier.invalid
     private var isSeeking = false
     private var hasStarted = false
     private var isLost = false
@@ -56,6 +59,7 @@ final class StreamPlayback: NSObject, ObservableObject {
             Task { @MainActor in self?.statusChanged() }
         }]
         NotificationCenter.default.addObserver(self, selector: #selector(ended), name: .AVPlayerItemDidPlayToEndTime, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(broke), name: .AVPlayerItemFailedToPlayToEndTime, object: nil)
         addCommands()
     }
 
@@ -73,20 +77,24 @@ final class StreamPlayback: NSObject, ObservableObject {
 
     func open(at target: Double? = nil) {
         work?.cancel()
+        stayAwake()
+        isReady = false
         player.pause()
         player.replaceCurrentItem(with: nil)
         time = max(0, target ?? time)
-        openedAt = Date()
         reason = nil
-        isReady = false
         isLost = false
         isOver = false
         isSeeking = false
+        showNowPlaying()
         work = Task { await prepare() }
     }
 
     func close() {
+        isClosed = true
+        isReady = false
         work?.cancel()
+        letSleep()
         player.pause()
         player.replaceCurrentItem(with: nil)
         if let timeObserver { player.removeTimeObserver(timeObserver) }
@@ -134,8 +142,10 @@ final class StreamPlayback: NSObject, ObservableObject {
             await player.seek(to: local(min(time, max(base, reach - 2))), toleranceBefore: .zero, toleranceAfter: .zero)
             try Task.checkCancellation()
             isReady = true
+            readyAt = Date()
             if isPlaying { start() }
             showNowPlaying()
+            letSleep()
             try await watch(item, state.id)
         } catch {
             if !Task.isCancelled { fail(error.localizedDescription) }
@@ -150,7 +160,8 @@ final class StreamPlayback: NSObject, ObservableObject {
             ticks += 1
             if ticks % 45 == 0 {
                 do {
-                    let _: StreamAPI.Playback = try await selection.api.call("play/" + id)
+                    let state: StreamAPI.Playback = try await selection.api.call("play/" + id)
+                    if state.status == "failed" { isLost = true }
                 } catch let error as StreamAPI.Failure where error.isGone { isLost = true } catch {}
                 try Task.checkCancellation()
             }
@@ -159,7 +170,7 @@ final class StreamPlayback: NSObject, ObservableObject {
             // While it is paused, there is time until Play is tapped.
             if isPlaying {
                 // Not over and over, if the new stream breaks at once too.
-                if Date().timeIntervalSince(openedAt) > 20 { return open() }
+                if Date().timeIntervalSince(readyAt) > 20 { return open() }
                 return fail(item.error?.localizedDescription ?? "Playback stopped. Check the download and try again.")
             }
         }
@@ -169,6 +180,22 @@ final class StreamPlayback: NSObject, ObservableObject {
         reason = text
         isReady = false
         player.pause()
+        showNowPlaying()
+        letSleep()
+    }
+
+    /// Without sound, iPadOS would stop the app in the background before the new stream is there.
+    private func stayAwake() {
+        guard background == .invalid else { return }
+        background = UIApplication.shared.beginBackgroundTask { [weak self] in
+            MainActor.assumeIsolated { self?.letSleep() }
+        }
+    }
+
+    private func letSleep() {
+        guard background != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(background)
+        background = .invalid
     }
 
     // MARK: Controls
@@ -201,12 +228,15 @@ final class StreamPlayback: NSObject, ObservableObject {
         showNowPlaying()
     }
 
+    /// Whether there is anything to jump in yet.
+    var canSeek: Bool { isReady || stream?.start != nil }
+
     func skip(_ seconds: Double) { seek(to: time + seconds) }
 
     func seek(to target: Double) {
+        // While nothing is here, it can only begin somewhere else.
+        guard canSeek else { return }
         let canReopen = stream?.start != nil
-        // Nothing is here yet, so it can only begin somewhere else.
-        guard isReady || canReopen else { return }
         isOver = false
         switch isReady ? Self.move(to: target, base: base, reach: reach, duration: duration, canReopen: canReopen)
             : .reopen(Self.clamp(target, duration)) {
@@ -216,7 +246,7 @@ final class StreamPlayback: NSObject, ObservableObject {
             let item = player.currentItem
             player.seek(to: local(target), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
                 Task { @MainActor in
-                    guard let self, finished, self.player.currentItem === item else { return }
+                    guard let self, finished, self.isReady, self.player.currentItem === item else { return }
                     self.isSeeking = false
                     if self.isPlaying { self.start() }
                     self.showNowPlaying()
@@ -224,10 +254,13 @@ final class StreamPlayback: NSObject, ObservableObject {
             }
         case .reopen(let target):
             work?.cancel()
-            player.pause()
+            stayAwake()
             isReady = false
+            player.pause()
+            player.currentItem?.cancelPendingSeeks()
             reason = nil
             time = target
+            showNowPlaying()
             // Taps in a row ask the server only once.
             work = Task {
                 try? await Task.sleep(for: .milliseconds(500))
@@ -263,7 +296,17 @@ final class StreamPlayback: NSObject, ObservableObject {
 
     private func statusChanged() {
         isWaiting = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
-        guard player.timeControlStatus == .playing, isReady, !hasStarted else { return }
+        guard isReady, !isLost else { return }
+        // It can also be paused from outside: in the floating window, by unplugging headphones, by a call.
+        if !isSeeking, player.currentItem?.status == .readyToPlay {
+            if player.timeControlStatus == .paused { isPlaying = false }
+            if player.timeControlStatus == .playing {
+                isPlaying = true
+                isOver = false
+            }
+        }
+        showNowPlaying()
+        guard player.timeControlStatus == .playing, !hasStarted else { return }
         hasStarted = true
         didStart()
     }
@@ -273,6 +316,11 @@ final class StreamPlayback: NSObject, ObservableObject {
         isPlaying = false
         isOver = true
         showNowPlaying()
+    }
+
+    @objc private func broke(_ notification: Notification) {
+        guard notification.object as? AVPlayerItem === player.currentItem, player.currentItem != nil else { return }
+        isLost = true
     }
 
     // MARK: Picture in picture
@@ -311,11 +359,14 @@ final class StreamPlayback: NSObject, ObservableObject {
         }
     }
 
+    /// The lock screen counts on by itself from what it is told here, so it has to hear whenever the picture stands still.
     private func showNowPlaying() {
+        guard !isClosed else { return }
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: selection.title,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: time,
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying && isReady ? rate : 0
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: rate,
+            MPNowPlayingInfoPropertyPlaybackRate: isReady && player.timeControlStatus == .playing ? rate : 0
         ]
         if let duration { info[MPMediaItemPropertyPlaybackDuration] = duration }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info

@@ -11,6 +11,8 @@ struct StreamSelection: Identifiable {
 
 struct StreamPlayer: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityVoiceOverEnabled) private var hasVoiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var hasSwitchControl
     @StateObject private var playback: StreamPlayback
     private let didStart: () -> Void
     @State private var showsControls = true
@@ -27,7 +29,9 @@ struct StreamPlayer: View {
         self.didStart = didStart
     }
 
-    private var isShown: Bool { showsControls || !playback.isReady || playback.reason != nil }
+    /// VoiceOver and Switch Control couldn't bring hidden controls back.
+    private var staysShown: Bool { hasVoiceOver || hasSwitchControl }
+    private var isShown: Bool { showsControls || staysShown || !playback.isReady || playback.reason != nil }
 
     var body: some View {
         ZStack {
@@ -67,6 +71,8 @@ struct StreamPlayer: View {
         }
         .onChange(of: playback.isReady) { touch() }
         .onChange(of: playback.isPlaying) { touch() }
+        .onChange(of: playback.reason) { held = nil }
+        .accessibilityAction(.escape) { dismiss() }
     }
 
     // MARK: Tapping
@@ -125,7 +131,7 @@ struct StreamPlayer: View {
 
     private var controls: some View {
         VStack {
-            top
+            top.clearsWindowButtons()
             Spacer()
             if playback.isReady { middle }
             Spacer()
@@ -185,11 +191,18 @@ struct StreamPlayer: View {
         HStack(spacing: 64) {
             Button("Back 10 Seconds", systemImage: "gobackward.10") { act { playback.skip(-10) } }
                 .keyboardShortcut(.leftArrow, modifiers: [])
-            Button(playback.isPlaying ? "Pause" : "Play", systemImage: playback.isPlaying ? "pause.fill" : "play.fill") { act(playback.toggle) }
-                .font(.system(size: 60))
+            Button { act(playback.toggle) } label: {
+                // Only the symbol goes while it waits: a button that can't be seen can't be tapped either.
+                ZStack {
+                    Image(systemName: playback.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 60))
+                        .opacity(playback.isWaiting ? 0 : 1)
+                    if playback.isWaiting { ProgressView().controlSize(.large) }
+                }
                 .frame(width: 72, height: 72)
-                .opacity(playback.isWaiting ? 0 : 1)
-                .overlay { if playback.isWaiting { ProgressView().controlSize(.large).allowsHitTesting(false) } }
+                .contentShape(Rectangle())
+            }
+                .accessibilityLabel(playback.isPlaying ? "Pause" : "Play")
                 .keyboardShortcut(.space, modifiers: [])
             Button("Forward 10 Seconds", systemImage: "goforward.10") { act { playback.skip(10) } }
                 .keyboardShortcut(.rightArrow, modifiers: [])
@@ -213,11 +226,21 @@ struct StreamPlayer: View {
                     touch()
                 }
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Position")
             .accessibilityValue(StreamPlayback.clock(playback.time))
+            .accessibilityAdjustableAction { direction in act { playback.skip(direction == .increment ? 10 : -10) } }
             if let duration = playback.duration { Text(StreamPlayback.clock(duration)) }
         }
         .font(.subheadline.monospacedDigit())
-        .disabled(playback.stream?.status != "ready")
+        .disabled(!playback.canSeek)
+    }
+}
+
+private extension View {
+    /// Done sits where a window that isn't full screen has its close button.
+    @ViewBuilder func clearsWindowButtons() -> some View {
+        if #available(iOS 26.0, *) { containerCornerOffset(.leading, sizeToFit: true) } else { self }
     }
 }
 
