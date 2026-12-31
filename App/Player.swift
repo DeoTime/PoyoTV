@@ -109,13 +109,7 @@ final class Player: ObservableObject {
         noting?.cancel()
         guard let page = Miruro.WatchPage(url) else { return current = nil }
         noting = Task {
-            // Right after moving to another show, the page can still have the link of the one before.
-            var id = await answer(within: 15) { () -> Int? in
-                guard let id = await self.showID(on: page.path) else { return nil }
-                return [nil, page.path].contains(self.library.path(id)) ? id : nil
-            }
-            if id == nil { id = await showID(on: page.path) }
-            guard let id, !Task.isCancelled else { return }
+            guard let id = await settledShowID(on: page.path), !Task.isCancelled else { return }
             var show = known[id] ?? library.show(id)
             if show == nil { show = try? await AniList.show(id).show }
             guard let show, !Task.isCancelled else { return }
@@ -124,6 +118,21 @@ final class Player: ObservableObject {
             library.note(show, episode: page.episode)
             current = library.watched.first
         }
+    }
+
+    /// Right after moving to another show, the page can still have the link of the one before.
+    /// Such a link only counts once the page has kept it for 60 answers. With a clock instead, a slow page would run out of time.
+    private func settledShowID(on path: String) async -> Int? {
+        let end = Date(timeIntervalSinceNow: 15)
+        var doubts = 0
+        while !Task.isCancelled {
+            if let id = await showID(on: path) {
+                doubts += 1
+                if [nil, path].contains(library.path(id)) || doubts >= 60 { return id }
+            } else if Date() >= end { return nil }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+        return nil
     }
 
     private func showID(on path: String) async -> Int? { await read(Miruro.readShow, ["path": path]).flatMap(Int.init) }

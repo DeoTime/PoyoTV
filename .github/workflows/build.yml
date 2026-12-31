@@ -95,7 +95,14 @@ jobs:
       - name: Show what failed
         if: failure()
         run: |
-          grep -E "\.swift:[0-9]+(:[0-9]+)?: error:|^Test Case .* failed|Restarting after" test.log | sort -u | head -9 | sed "s|$PWD/||; s/^/::error::/"
+          grep -E "\.swift:[0-9]+(:[0-9]+)?: error:|^Test Case .* failed" test.log | sort -u | head -9 | sed "s|$PWD/||; s/^/::error::/"
+          # Which test was running when the app ended, and what the crash report says.
+          grep -E "^Test Case .* (started|passed|failed)|Restarting after" test.log | grep -B1 "Restarting after" | sed "s/^/::error::/" || true
+          for report in ~/Library/Logs/DiagnosticReports/PoyoTV*.ips; do
+            [ -f "$report" ] || continue
+            tail -n +2 "$report" | jq -r '"::error::Crash: \(.exception.type // "?") \(.termination.indicator // "") \((.asi // {}) | tostring | .[0:300]) in "
+              + ([.threads[.faultingThread // 0].frames[:14][] | .symbol // "?"] | join(" < "))' || true
+          done
 
   signer:
     name: Signer tests
