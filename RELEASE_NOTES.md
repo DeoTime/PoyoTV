@@ -1,11 +1,12 @@
 PoyoTV is an iPad app for browsing anime and watching through miruro.tv or a paired streaming server.
 
-- **Streams** lets you pair your own server over HTTPS with a one-time code. The iPad keeps its device key in Keychain.
-- Use **Find releases** on a show, or hold an episode button to search for that episode. Compare Nyaa releases and choose a video before starting a download.
-- Play while downloading, choose available audio and subtitle tracks, and manage transfers in **Streams → Downloads**. The server runs qBittorrent, so only select files you have permission to share.
+- **Search** opens an anime page with artwork, rating, premiere date, studio, synopsis and episodes.
+- Tap **Play** or an episode number. Your paired server finds a matching video and starts streaming as it downloads. For season collections it requests the chosen episode.
+- Pair once in **Streams** or from the player. Your iPad saves its device key in Keychain. **Streams → Downloads** has progress, pause, resume and removal controls.
+- Your server uses qBittorrent, which uploads to peers. Play only material you have permission to share.
 
 - **Home, Search, Schedule and My List** are the app's own, with show details from AniList's public API.
-- **Watch** finds the show on miruro, checks that it is the same one, and opens the episode in the site's player. It remembers where each show is.
+- **Watch on website** opens the separate miruro player.
 - **Continue Watching** follows the episodes you open, also when the site goes on to the next one. It and your saved shows stay on the iPad.
 - My List can also show an AniList account's public lists.
 - **uBlock Origin Lite** blocks ads, trackers and pop-ups in the player. Its button at the bottom right has its settings and the element picker. It needs iPadOS 18.6 or later. The first start after installing takes it a minute or so to get ready, and ads can show until then.

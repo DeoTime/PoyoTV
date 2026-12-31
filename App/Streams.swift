@@ -1,38 +1,128 @@
 import SwiftUI
 
-/// A paired server is optional and independent of the website player.
-struct Streams: View {
-    @EnvironmentObject private var library: Library
-    let show: Show?
-    let episode: Int?
-    @State private var connection = StreamAPI.saved()
+/// The same one-time setup is available in Streams and at first play.
+struct StreamPairing: View {
+    @Binding var connection: StreamAPI.Connection?
     @State private var address = ""
     @State private var code = ""
-    @State private var query: String
-    @State private var category = "eng"
-    @State private var sort = "seeds"
-    @State private var trusted = false
-    @State private var results: [StreamAPI.Release]?
-    @State private var detail: StreamAPI.Detail?
+    @State private var busy = false
+    @State private var problem: String?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Image(systemName: "play.rectangle.on.rectangle.fill").font(.system(size: 50)).foregroundStyle(.pink)
+                Text("Pair your server").font(.largeTitle.bold())
+                Text("Paste a pairing link, or enter the HTTPS address and one-time code from your server.").foregroundStyle(.secondary)
+                TextField("https://server.example:8443", text: $address)
+                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                if !address.contains("#pair=") {
+                    SecureField("One-time code", text: $code).textInputAutocapitalization(.characters).autocorrectionDisabled()
+                }
+                if let problem { Text(problem).foregroundStyle(.orange) }
+                Button(busy ? "Connecting…" : "Connect") {
+                    busy = true
+                    problem = nil
+                    Task {
+                        defer { busy = false }
+                        do {
+                            let paired = try await StreamAPI.pair(address, code: code)
+                            guard StreamAPI.save(paired) else {
+                                let _: StreamAPI.Reply? = try? await StreamAPI(connection: paired).call("logout", method: "POST", body: [:])
+                                problem = "This iPad could not save the device key. Try a fresh code."
+                                return
+                            }
+                            address = ""
+                            code = ""
+                            connection = paired
+                        } catch { problem = error.localizedDescription }
+                    }
+                }.buttonStyle(.borderedProminent).disabled(busy || address.isEmpty)
+                Text("Play starts a download on your server. qBittorrent also uploads to peers. Only play material you have permission to share.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: 520, alignment: .leading).padding(36).textFieldStyle(.roundedBorder).controlSize(.large)
+        }
+    }
+}
+
+struct EpisodePlayer: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var library: Library
+    let entry: Library.Watched
+    @State private var connection = StreamAPI.saved()
+    @State private var selection: StreamSelection?
+    @State private var problem: String?
+    @State private var attempt = 0
+
+    private var title: String {
+        entry.show.format == "MOVIE" ? entry.show.name : "\(entry.show.name) · Episode \(entry.episode)"
+    }
+
+    var body: some View {
+        Group {
+            if let selection {
+                StreamPlayer(selection: selection) {
+                    library.note(entry.show, episode: entry.episode)
+                }
+            } else {
+                VStack(spacing: 16) {
+                    HStack {
+                        Button("Close") { dismiss() }
+                        Spacer()
+                        Text(title).font(.headline).lineLimit(1)
+                        Spacer()
+                    }.padding()
+                    if let connection {
+                        VStack(spacing: 18) {
+                            Poster(show: entry.show).frame(width: 168)
+                            if let problem {
+                                Text(problem).multilineTextAlignment(.center).frame(maxWidth: 500)
+                                Button("Try Again") { attempt += 1 }.buttonStyle(.borderedProminent)
+                            } else {
+                                ProgressView().controlSize(.large)
+                                Text(entry.show.format == "MOVIE" ? "Finding your movie…" : "Finding episode \(entry.episode)…")
+                                    .font(.title2.bold())
+                                Text("Playback will start as soon as there's enough video.").foregroundStyle(.secondary)
+                            }
+                        }
+                        .frame(maxHeight: .infinity)
+                        .task(id: attempt) { await open(connection) }
+                    } else {
+                        StreamPairing(connection: $connection)
+                    }
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }.preferredColorScheme(.dark).tint(.pink)
+    }
+
+    private func open(_ connection: StreamAPI.Connection) async {
+        problem = nil
+        let api = StreamAPI(connection: connection)
+        do {
+            let result = try await api.episode(show: entry.show.id, number: entry.episode)
+            try Task.checkCancellation()
+            selection = StreamSelection(api: api, release: result.id, file: result.file, title: title)
+        } catch {
+            guard !Task.isCancelled else { return }
+            if (error as? StreamAPI.Failure)?.expired == true {
+                StreamAPI.save(nil)
+                self.connection = nil
+            } else { problem = error.localizedDescription }
+        }
+    }
+}
+
+struct Streams: View {
+    @EnvironmentObject private var library: Library
+    @State private var connection = StreamAPI.saved()
     @State private var shelf: StreamAPI.Shelf?
-    @State private var downloads = true
+    @State private var downloads = false
     @State private var busy = false
     @State private var problem: String?
     @State private var removing: StreamAPI.Job?
     @State private var playing: StreamSelection?
     @State private var confirmDisconnect = false
-
-    init(show: Show? = nil, episode: Int? = nil) {
-        self.show = show
-        self.episode = episode
-        _query = State(initialValue: Self.phrase(show?.name ?? "", episode: episode))
-        _downloads = State(initialValue: show == nil)
-    }
-
-    static func phrase(_ name: String, episode: Int?) -> String {
-        guard let episode else { return name }
-        return name + String(format: " %02d", episode)
-    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -45,13 +135,20 @@ struct Streams: View {
             }
             if busy { ProgressView().progressViewStyle(.linear) }
             if let connection {
-                let api = StreamAPI(connection: connection)
-                if let detail { fileList(detail, api: api) }
-                else { connected(api) }
-            } else { pairing }
+                Picker("Streams", selection: $downloads) {
+                    Text("Find anime").tag(false)
+                    Text("Downloads").tag(true)
+                }.pickerStyle(.segmented).padding()
+                if downloads {
+                    downloadList(StreamAPI(connection: connection))
+                } else {
+                    SearchScreen()
+                }
+            } else { StreamPairing(connection: $connection) }
         }
-        .navigationTitle(detail == nil ? "Streams" : "Choose a video")
+        .navigationTitle("Streams")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear { connection = StreamAPI.saved() }
         .toolbar {
             if connection != nil {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -76,133 +173,21 @@ struct Streams: View {
                 if let connection { update(StreamAPI(connection: connection), job: job, action: "remove") }
             }
             Button("Cancel", role: .cancel) {}
-        } message: { job in Text("This deletes all downloaded files for \(job.title) from your server.") }
+        } message: { job in Text("This deletes all downloaded files for \(job.displayName) from your server.") }
         .fullScreenCover(item: $playing) { item in
             StreamPlayer(selection: item) {
-                if let show, let episode, item.fromShow { library.note(show, episode: episode) }
+                if let id = item.file.show, let episode = item.file.episode, let show = library.show(id) {
+                    library.note(show, episode: episode)
+                }
             }
         }
-        .task(id: connection) {
-            guard let connection else { return }
+        .task(id: downloads && connection != nil) {
+            guard downloads, let connection else { return }
             let api = StreamAPI(connection: connection)
-            if show != nil, results == nil, detail == nil { await search(api) }
             while !Task.isCancelled {
-                if !busy, playing == nil, detail == nil, downloads { await refresh(api) }
+                if !busy, playing == nil { await refresh(api) }
                 try? await Task.sleep(for: .seconds(3))
             }
-        }
-    }
-
-    private var pairing: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                Image(systemName: "play.rectangle.on.rectangle.fill").font(.system(size: 50)).foregroundStyle(.pink)
-                Text("Pair your server").font(.largeTitle.bold())
-                Text("Paste a pairing link, or enter the HTTPS address and one-time code from your server.").foregroundStyle(.secondary)
-                TextField("https://server.example:8443", text: $address)
-                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                if !address.contains("#pair=") {
-                    SecureField("One-time code", text: $code).textInputAutocapitalization(.characters).autocorrectionDisabled()
-                }
-                Button("Connect") {
-                    perform {
-                        let paired = try await StreamAPI.pair(address, code: code)
-                        address = ""; code = ""
-                        if !StreamAPI.save(paired) { problem = "This iPad could not save the key. Pair again after closing the app." }
-                        connection = paired
-                    }
-                }.buttonStyle(.borderedProminent).disabled(busy || address.isEmpty)
-            }
-            .frame(maxWidth: 520, alignment: .leading).padding(36).textFieldStyle(.roundedBorder).controlSize(.large)
-        }
-    }
-
-    private func connected(_ api: StreamAPI) -> some View {
-        VStack(spacing: 14) {
-            Picker("Streams", selection: $downloads) {
-                Text("Search releases").tag(false)
-                Text("Downloads").tag(true)
-            }.pickerStyle(.segmented).padding(.horizontal).padding(.top)
-            if downloads { downloadList(api) } else { releaseSearch(api) }
-        }
-    }
-
-    private func releaseSearch(_ api: StreamAPI) -> some View {
-        VStack(spacing: 12) {
-            HStack {
-                TextField("Anime title or episode", text: $query).textFieldStyle(.roundedBorder).autocorrectionDisabled()
-                    .onSubmit { Task { await search(api) } }
-                Button("Search") { Task { await search(api) } }.buttonStyle(.borderedProminent).disabled(busy)
-            }.padding(.horizontal)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack {
-                    Picker("Translations", selection: $category) {
-                        Text("English").tag("eng"); Text("All anime").tag("all")
-                        Text("Raw").tag("raw"); Text("Other languages").tag("non-eng")
-                    }
-                    Picker("Sort", selection: $sort) {
-                        Text("Most seeds").tag("seeds"); Text("Newest").tag("date")
-                    }
-                    Toggle("Trusted only", isOn: $trusted).toggleStyle(.button)
-                }.padding(.horizontal)
-            }
-            if let show {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack {
-                        ForEach(show.searchTitles, id: \.self) { title in
-                            Button(title) {
-                                query = Self.phrase(title, episode: episode)
-                                Task { await search(api) }
-                            }
-                        }
-                        if episode != nil {
-                            Button("All episodes") { query = show.name; Task { await search(api) } }
-                        }
-                    }.buttonStyle(.bordered).padding(.horizontal)
-                }
-            }
-            if let results, !results.isEmpty {
-                List(results) { release in
-                    Button {
-                        perform {
-                            let answer: StreamAPI.Detail = try await api.call("releases/\(release.id)")
-                            detail = answer
-                        }
-                    } label: {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(release.title).foregroundStyle(.primary).multilineTextAlignment(.leading)
-                            HStack {
-                                if release.trusted { Image(systemName: "checkmark.seal.fill").foregroundStyle(.mint) }
-                                Text(release.size)
-                                Label("\(release.seeders) seeds", systemImage: "arrow.up").foregroundStyle(.mint)
-                                Text("\(release.leechers) peers")
-                                Text(String(release.published.prefix(10)))
-                            }.font(.caption).foregroundStyle(.secondary)
-                        }.padding(.vertical, 5)
-                    }.buttonStyle(.plain).disabled(busy)
-                }.listStyle(.plain)
-            } else if busy { Spacer() }
-            else if results != nil {
-                ContentUnavailableView("No releases found", systemImage: "magnifyingglass", description: Text("Try another title, remove the episode number or broaden the filters."))
-            } else {
-                ContentUnavailableView("Search Nyaa", systemImage: "magnifyingglass", description: Text("Compare releases, then choose a file to download."))
-            }
-        }
-    }
-
-    private func fileList(_ detail: StreamAPI.Detail, api: StreamAPI) -> some View {
-        List {
-            Button("Back to releases", systemImage: "chevron.left") { self.detail = nil }
-            Section {
-                ForEach(detail.files) { file in
-                    Button {
-                        start(api, id: detail.id, file: file, fromShow: !downloads)
-                    } label: {
-                        fileRow(file, action: file.selected ? "Play" : "Download & play")
-                    }.buttonStyle(.plain).disabled(busy)
-                }
-            } header: { Text(detail.title).textCase(nil) }
-            footer: { Text("Only choose files you have permission to share. qBittorrent uploads to peers while downloading.") }
         }
     }
 
@@ -210,7 +195,7 @@ struct Streams: View {
         HStack(spacing: 14) {
             Image(systemName: "play.circle.fill").font(.title).foregroundStyle(.pink)
             VStack(alignment: .leading, spacing: 6) {
-                Text(file.leaf).multilineTextAlignment(.leading)
+                Text(file.displayName).multilineTextAlignment(.leading)
                 Text("\(file.formattedSize) · \(action)").font(.caption).foregroundStyle(.secondary)
                 if file.selected { ProgressView(value: file.progress) }
             }
@@ -223,26 +208,23 @@ struct Streams: View {
             List {
                 Section {
                     if shelf.jobs.isEmpty {
-                        Button("Find a release", systemImage: "magnifyingglass") { downloads = false }
+                        Button("Find anime", systemImage: "magnifyingglass") { downloads = false }
                     }
                     ForEach(shelf.jobs) { job in
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
-                                Text(job.title).font(.headline)
+                                Text(job.displayName).font(.headline)
                                 Spacer()
                                 Menu {
                                     Button(job.paused ? "Resume" : "Pause") { update(api, job: job, action: job.paused ? "resume" : "pause") }
-                                    Button("All files") {
-                                        perform { detail = try await api.call("releases/\(job.id)") as StreamAPI.Detail }
-                                    }
                                     Button("Remove Download", role: .destructive) { removing = job }
                                 } label: { Image(systemName: "ellipsis.circle").font(.title2).padding(6) }
                                 .accessibilityLabel("Download options")
                             }
-                            Text("\(job.progress.formatted(.percent.precision(.fractionLength(1)))) · \(job.activity) · \(job.seeds) seeds")
+                            Text("\(job.progress.formatted(.percent.precision(.fractionLength(1)))) · \(job.activity)")
                                 .font(.subheadline).foregroundStyle(.secondary)
                             ForEach(job.files.filter(\.selected)) { file in
-                                Button { start(api, id: job.id, file: file, fromShow: false) } label: {
+                                Button { start(api, id: job.id, file: file) } label: {
                                     fileRow(file, action: job.paused ? "Resume & play" : "Play")
                                 }.buttonStyle(.plain).disabled(busy)
                             }
@@ -273,20 +255,9 @@ struct Streams: View {
 
     private func disconnect() {
         StreamAPI.save(nil)
-        connection = nil; detail = nil; shelf = nil; results = nil
-    }
-
-    private func search(_ api: StreamAPI) async {
-        let title = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !busy, !title.isEmpty else { return }
-        busy = true; results = nil; problem = nil
-        defer { busy = false }
-        do {
-            let found: StreamAPI.Results = try await api.call("search", query: [
-                "q": title, "category": category, "sort": sort, "trusted": trusted ? "1" : "0"
-            ])
-            if !Task.isCancelled { results = found.results }
-        } catch { failed(error) }
+        connection = nil
+        shelf = nil
+        downloads = false
     }
 
     private func refresh(_ api: StreamAPI) async {
@@ -296,10 +267,10 @@ struct Streams: View {
         } catch { failed(error) }
     }
 
-    private func start(_ api: StreamAPI, id: Int, file: StreamAPI.File, fromShow: Bool) {
+    private func start(_ api: StreamAPI, id: Int, file: StreamAPI.File) {
         perform {
             let _: StreamAPI.Job = try await api.call("jobs", method: "POST", body: ["id": id, "file": file.id])
-            playing = StreamSelection(api: api, release: id, file: file, fromShow: fromShow)
+            playing = StreamSelection(api: api, release: id, file: file, title: file.displayName)
             await refresh(api)
         }
     }

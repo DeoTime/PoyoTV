@@ -2,7 +2,7 @@ import SwiftUI
 
 struct HomeScreen: View {
     @EnvironmentObject private var library: Library
-    @EnvironmentObject private var player: Player
+    @State private var playing: Library.Watched?
     private let season = Season(Date())
 
     var body: some View {
@@ -19,6 +19,7 @@ struct HomeScreen: View {
                 .padding(.bottom, 32)
             }
         }
+        .fullScreenCover(item: $playing) { entry in EpisodePlayer(entry: entry) }
         .navigationTitle("Home")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -27,7 +28,7 @@ struct HomeScreen: View {
         if !library.watched.isEmpty {
             Shelf(title: "Continue Watching") {
                 ForEach(library.watched) { entry in
-                    Button { player.watch(entry.show, episode: entry.episode) } label: {
+                    Button { playing = entry } label: {
                         VStack(alignment: .leading, spacing: 6) {
                             Poster(show: entry.show)
                                 .overlay { Image(systemName: "play.circle.fill").font(.system(size: 44)).shadow(radius: 6) }

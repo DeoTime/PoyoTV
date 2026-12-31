@@ -5,7 +5,7 @@ struct StreamSelection: Identifiable {
     let api: StreamAPI
     let release: Int
     let file: StreamAPI.File
-    let fromShow: Bool
+    let title: String
     var id: String { "\(release)/\(file.id)" }
 }
 
@@ -28,7 +28,7 @@ struct StreamPlayer: View {
             HStack {
                 Button("Done") { dismiss() }
                 Spacer()
-                Text(selection.file.leaf).lineLimit(1).truncationMode(.middle).font(.headline)
+                Text(selection.title).lineLimit(1).truncationMode(.middle).font(.headline)
                 Spacer()
                 if let stream, !stream.audio.isEmpty || !stream.subtitles.isEmpty {
                     Menu {
@@ -58,7 +58,7 @@ struct StreamPlayer: View {
             }.padding().background(.ultraThinMaterial)
             if let reason {
                 ContentUnavailableView {
-                    Label("Couldn't Play This File", systemImage: "exclamationmark.triangle")
+                    Label("Couldn't Play This Episode", systemImage: "exclamationmark.triangle")
                 } description: { Text(reason) } actions: {
                     Button("Try Again") { restart() }.buttonStyle(.borderedProminent)
                 }

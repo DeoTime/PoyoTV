@@ -23,15 +23,37 @@ final class StreamsTests: XCTestCase {
         }
     }
 
-    @MainActor func testEpisodeQuery() {
-        XCTAssertEqual(Streams.phrase("Example", episode: 2), "Example 02")
-        XCTAssertEqual(Streams.phrase("Example", episode: 113), "Example 113")
-        XCTAssertEqual(Streams.phrase("Example", episode: nil), "Example")
+    func testEpisodeSelection() throws {
+        let response = Data(#"{"id":42,"file":{"id":3,"name":"Pack/Video.mkv","size":12345,"selected":true,"progress":0.2,"label":"Example · Episode 4","show":12,"episode":4}}"#.utf8)
+        let answer = try JSONDecoder().decode(StreamAPI.Episode.self, from: response)
+        XCTAssertEqual(answer.id, 42)
+        XCTAssertEqual(answer.file.id, 3)
+        XCTAssertEqual(answer.file.displayName, "Example · Episode 4")
+        XCTAssertEqual(answer.file.show, 12)
+        XCTAssertEqual(answer.file.episode, 4)
+        XCTAssertTrue(answer.file.selected)
     }
 
-    func testReleaseAndPlaybackContract() throws {
-        let releases = try JSONDecoder().decode(StreamAPI.Results.self, from: Data(#"{"results":[{"id":42,"title":"Demo","size":"4 GiB","seeders":23,"leechers":1,"trusted":true,"category":"Anime","published":"2026-01-01"}]}"#.utf8))
-        XCTAssertEqual(releases.results.first?.seeders, 23)
+    func testShowPageFactsAndAvailability() throws {
+        let response = Data(#"{"id":12,"title":{"english":"Demo"},"format":"TV","startDate":{"year":2025,"month":4,"day":1},"studios":{"nodes":[{"name":"Test Studio"}]},"status":"RELEASING","episodes":12,"nextAiringEpisode":{"episode":1,"airingAt":100}}"#.utf8)
+        var show = try JSONDecoder().decode(Show.self, from: response)
+        XCTAssertTrue(show.premiere?.contains("2025") == true)
+        XCTAssertEqual(show.studios?.nodes?.first?.name, "Test Studio")
+        XCTAssertFalse(show.canPlay)
+        show.nextAiringEpisode?.episode = 3
+        XCTAssertEqual(show.airedEpisodes, 2)
+        XCTAssertTrue(show.canPlay)
+        show.status = "NOT_YET_RELEASED"
+        XCTAssertFalse(show.canPlay)
+        show.nextAiringEpisode = nil
+        show.status = "FINISHED"
+        show.format = "MOVIE"
+        show.episodes = nil
+        XCTAssertTrue(show.canPlay)
+        XCTAssertEqual(show.airedEpisodes, 1)
+    }
+
+    func testDownloadAndPlaybackContract() throws {
         let shelf = try JSONDecoder().decode(StreamAPI.Shelf.self, from: Data(#"{"free":8589934592,"jobs":[{"id":42,"title":"Demo","state":"stoppedDL","speed":0,"seeds":0,"progress":0.45,"files":[{"id":3,"name":"Release/Example.mkv","size":4294967296,"selected":true,"progress":0.45}]}]}"#.utf8))
         let job = try XCTUnwrap(shelf.jobs.first)
         XCTAssertTrue(job.paused)

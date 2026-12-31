@@ -18,7 +18,7 @@ final class ScreenTests: XCTestCase {
 
         for (name, section, path, asks) in [
             ("home", .home, [], "home"), ("schedule", .schedule, [], "schedule"), ("list", .list, [], "lists"),
-            ("search", .search, [], nil), ("show", .home, [show], "show"), ("finding", .home, [], nil), ("portrait", .home, [], nil)
+            ("search", .search, [], nil), ("streams", .streams, [], nil), ("show", .home, [show], "show"), ("finding", .home, [], nil), ("portrait", .home, [], nil)
         ] as [(String, RootView.Section, [Show], String?)] {
             scene.requestGeometryUpdate(.iOS(interfaceOrientations: name == "portrait" ? .portrait : .landscapeRight))
             let player = Player(controller: WebViewController(opensAtLaunch: false), library: library)

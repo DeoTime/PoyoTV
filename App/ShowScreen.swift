@@ -6,14 +6,20 @@ struct ShowScreen: View {
     let show: Show
     @State private var details: ShowDetails?
     @State private var problem: String?
-    @State private var releaseSearch = false
-    @State private var releaseEpisode: Int?
+    @State private var playing: Library.Watched?
+    @State private var group = 0
+    @State private var expanded = false
+    private let pageSize = 50
+
+    private func play(_ number: Int) {
+        playing = Library.Watched(show: latest, episode: number)
+    }
 
     /// What the list already knew is shown at once. The rest follows.
     private var latest: Show { details?.show ?? show }
     private var facts: String {
-        [latest.formatName, latest.seasonYear.map(String.init), latest.episodes.map { $0 == 1 ? "1 episode" : "\($0) episodes" },
-         latest.duration.map { "\($0) min" }, latest.averageScore.map { "\($0)% on AniList" }]
+        [latest.formatName, latest.statusName, latest.episodes.map { $0 == 1 ? "1 episode" : "\($0) episodes" },
+         latest.duration.map { "\($0) min" }]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -38,19 +44,12 @@ struct ShowScreen: View {
             .padding(.bottom, 32)
         }
         .navigationTitle(latest.name)
-        .sheet(isPresented: $releaseSearch) {
-            NavigationStack {
-                Streams(show: latest, episode: releaseEpisode)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) { Button("Done") { releaseSearch = false } }
-                    }
-            }
-            .presentationDetents([.large])
-        }
+        .fullScreenCover(item: $playing) { entry in EpisodePlayer(entry: entry) }
         .navigationBarTitleDisplayMode(.inline)
         .task {
             guard details == nil else { return }
             do { details = try await AniList.show(show.id) } catch { problem = error.localizedDescription }
+            if let last = library.episode(of: show), last > 0, last <= latest.airedEpisodes { group = (last - 1) / pageSize }
         }
     }
 
@@ -62,26 +61,44 @@ struct ShowScreen: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(latest.name).font(.largeTitle.bold())
                     if let romaji = latest.title.romaji, romaji != latest.name { Text(romaji).foregroundStyle(.secondary) }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 14) { highlights }
+                        VStack(alignment: .leading, spacing: 6) { highlights }
+                    }.font(.subheadline.weight(.semibold))
                     Text(facts).font(.subheadline).foregroundStyle(.secondary)
+                    if let studios = latest.studios?.nodes, !studios.isEmpty {
+                        Text(studios.map(\.name).joined(separator: " · ")).font(.subheadline)
+                    }
                     if let genres = latest.genres, !genres.isEmpty { Text(genres.joined(separator: " · ")).font(.subheadline) }
                     buttons
-                    if latest.status != "NOT_YET_RELEASED" {
-                        Button {
-                            releaseEpisode = nil
-                            releaseSearch = true
-                        } label: {
-                            Label("Find releases", systemImage: "play.rectangle.on.rectangle")
-                        }
+                    if latest.canPlay {
+                        Button("Watch on website", systemImage: "safari") {
+                            player.watch(latest, episode: library.episode(of: show) ?? 1)
+                        }.font(.subheadline).foregroundStyle(.secondary)
                     }
                     if let next = latest.nextAiringEpisode {
                         Label("Episode \(next.episode) airs \(next.date.formatted(.relative(presentation: .named)))", systemImage: "clock")
                             .font(.subheadline)
                     }
-                    if let text = latest.plainDescription { Text(text).padding(.top, 4) }
+                    if let text = latest.plainDescription {
+                        Text(text).lineLimit(expanded ? nil : 4).padding(.top, 4)
+                        if text.count > 160 || text.contains("\n") {
+                            Button(expanded ? "Show less" : "Read more") { expanded.toggle() }.font(.subheadline.bold())
+                        }
+                    }
                 }
             }
             .padding(.horizontal, 24)
             .padding(.top, -80)
+        }
+    }
+
+    @ViewBuilder private var highlights: some View {
+        if let score = latest.averageScore {
+            Label("\(score)% on AniList", systemImage: "star.fill").foregroundStyle(.yellow)
+        }
+        if let date = latest.premiere {
+            Label(date, systemImage: "calendar").accessibilityLabel("Premiere \(date)")
         }
     }
 
@@ -96,12 +113,12 @@ struct ShowScreen: View {
 
     @ViewBuilder private var actions: some View {
         Group {
-            if latest.status == "NOT_YET_RELEASED" {
+            if !latest.canPlay {
                 Text("Not out yet").font(.headline).foregroundStyle(.secondary)
             } else {
-                let episode = library.episode(of: show)
-                Button { player.watch(latest, episode: episode ?? 1) } label: {
-                    Label(episode.map { "Continue Episode \($0)" } ?? "Watch", systemImage: "play.fill")
+                let episode = library.episode(of: show).flatMap { $0 > 0 && $0 <= latest.airedEpisodes ? $0 : nil }
+                Button { play(episode ?? 1) } label: {
+                    Label(latest.format == "MOVIE" ? "Play" : (episode.map { "Play Episode \($0)" } ?? "Play Episode 1"), systemImage: "play.fill")
                 }
                 .buttonStyle(.borderedProminent)
             }
@@ -116,23 +133,31 @@ struct ShowScreen: View {
     }
 
     @ViewBuilder private var episodes: some View {
-        if latest.airedEpisodes > 1 {
+        if latest.airedEpisodes > 0 && latest.format != "MOVIE" {
+            let count = latest.airedEpisodes
+            let start = min(group * pageSize + 1, count)
+            let end = min(start + pageSize - 1, count)
             VStack(alignment: .leading, spacing: 12) {
-                Text("Episodes").font(.title2.bold())
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 10)], spacing: 10) {
-                    ForEach(1...latest.airedEpisodes, id: \.self) { number in
-                        Button { player.watch(latest, episode: number) } label: {
-                            Text(String(number)).monospacedDigit().frame(maxWidth: .infinity, minHeight: 32)
+                HStack {
+                    Text("Episodes").font(.title2.bold())
+                    Text("\(count)").font(.headline).foregroundStyle(.secondary)
+                    Spacer()
+                    if count > pageSize {
+                        Picker("Episode range", selection: $group) {
+                            ForEach(0...((count - 1) / pageSize), id: \.self) { page in
+                                Text("\(page * pageSize + 1)–\(min((page + 1) * pageSize, count))").tag(page)
+                            }
+                        }.pickerStyle(.menu)
+                    }
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), spacing: 10)], spacing: 10) {
+                    ForEach(start...end, id: \.self) { number in
+                        Button { play(number) } label: {
+                            Text(String(number)).monospacedDigit().frame(maxWidth: .infinity, minHeight: 34)
                         }
                         .buttonStyle(.bordered)
                         .tint(library.episode(of: show) == number ? .pink : .white)
-                        .accessibilityLabel("Episode \(number)")
-                        .contextMenu {
-                            Button("Find episode releases", systemImage: "magnifyingglass") {
-                                releaseEpisode = number
-                                releaseSearch = true
-                            }
-                        }
+                        .accessibilityLabel("Play episode \(number)")
                     }
                 }
             }

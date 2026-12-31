@@ -14,33 +14,34 @@ struct StreamAPI {
         let token: String
     }
 
-    struct Release: Decodable, Identifiable, Hashable {
-        let id: Int
-        let title, size: String
-        let seeders, leechers: Int
-        let trusted: Bool
-        let category, published: String
-    }
-
     struct File: Decodable, Identifiable, Hashable {
         let id: Int
         let name: String
         let size: Int64
         let selected: Bool
         let progress: Double
+        var label: String?
+        var show: Int?
+        var episode: Int?
+        var displayName: String { label ?? leaf }
         var leaf: String { (name as NSString).lastPathComponent }
         var formattedSize: String { ByteCountFormatter.string(fromByteCount: size, countStyle: .binary) }
     }
 
-    struct Detail: Decodable {
+    struct Episode: Decodable {
         let id: Int
-        let title: String
-        let files: [File]
+        let file: File
+    }
+
+    func episode(show: Int, number: Int) async throws -> Episode {
+        try await call("episodes", method: "POST", body: ["show": show, "episode": number])
     }
 
     struct Job: Decodable, Identifiable, Hashable {
         let id: Int
         let title, state: String
+        var showTitle: String?
+        var displayName: String { showTitle ?? "Saved video" }
         let progress: Double
         let speed: Int64
         let seeds: Int
@@ -72,7 +73,6 @@ struct StreamAPI {
         let audio, subtitles: [Track]
         let audioID, subtitleID: Int?
     }
-    struct Results: Decodable { let results: [Release] }
     struct Pairing: Decodable { let token: String }
     struct Reply: Decodable { let ok: Bool }
     private struct Problem: Decodable { let error: String }
@@ -127,6 +127,7 @@ struct StreamAPI {
         let base = connection.origin.appending(path: "v1/" + path)
         let url = query.isEmpty ? base : base.appending(queryItems: query.map { URLQueryItem(name: $0.key, value: $0.value) })
         var request = URLRequest(url: url)
+        if path == "episodes" { request.timeoutInterval = 95 }
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if !connection.token.isEmpty { request.setValue("Bearer " + connection.token, forHTTPHeaderField: "Authorization") }

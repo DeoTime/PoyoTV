@@ -10,6 +10,23 @@ struct Show: Codable, Hashable, Identifiable {
         var extraLarge: String?
         var color: String?
     }
+    struct Premiere: Codable, Hashable {
+        let year, month, day: Int?
+
+        var label: String? {
+            guard let year else { return nil }
+            guard let month, (1...12).contains(month) else { return String(year) }
+            let calendar = Calendar(identifier: .gregorian)
+            guard let date = calendar.date(from: DateComponents(year: year, month: month, day: day ?? 1)) else {
+                return String(year)
+            }
+            return day == nil ? date.formatted(.dateTime.month(.wide).year()) : date.formatted(date: .abbreviated, time: .omitted)
+        }
+    }
+    struct Studios: Codable, Hashable {
+        struct Studio: Codable, Hashable { let name: String }
+        let nodes: [Studio]?
+    }
     struct Airing: Codable, Hashable {
         var episode: Int
         var airingAt: Int
@@ -33,6 +50,22 @@ struct Show: Codable, Hashable, Identifiable {
     var synonyms: [String]?
     var isAdult: Bool?
     var nextAiringEpisode: Airing?
+    var startDate: Premiere?
+    var studios: Studios?
+    var premiere: String? { startDate?.label ?? seasonYear.map(String.init) }
+    var statusName: String? {
+        switch status {
+        case "FINISHED": "Finished"
+        case "RELEASING": "Airing"
+        case "NOT_YET_RELEASED": "Upcoming"
+        case "HIATUS": "On hiatus"
+        case "CANCELLED": "Cancelled"
+        default: nil
+        }
+    }
+    var canPlay: Bool {
+        status != "NOT_YET_RELEASED" && (airedEpisodes > 0 || (episodes == nil && nextAiringEpisode == nil && status != "CANCELLED"))
+    }
 
     var name: String { title.english ?? title.romaji ?? title.native ?? "Untitled" }
     /// What to look for it as, the likeliest first.
@@ -41,8 +74,9 @@ struct Show: Codable, Hashable, Identifiable {
     }
     /// How many episodes are out.
     var airedEpisodes: Int {
+        if status == "NOT_YET_RELEASED" { return 0 }
         if let next = nextAiringEpisode { return max(next.episode - 1, 0) }
-        return status == "NOT_YET_RELEASED" ? 0 : episodes ?? 0
+        return episodes ?? (format == "MOVIE" ? 1 : 0)
     }
     var formatName: String? {
         switch format {
@@ -171,7 +205,7 @@ enum AniList {
     query ($text: String) { Page(perPage: 40) { media(type: ANIME, isAdult: false, search: $text, sort: SEARCH_MATCH) { ...card } } }
     """
     nonisolated static let showQuery = """
-    query ($id: Int) { Media(id: $id, type: ANIME) { ...card
+    query ($id: Int) { Media(id: $id, type: ANIME) { ...card startDate { year month day } studios(isMain: true) { nodes { name } }
       relations { edges { relationType(version: 2) node { ...card } } }
       recommendations(perPage: 16, sort: RATING_DESC) { nodes { mediaRecommendation { ...card } } } } }
     """
