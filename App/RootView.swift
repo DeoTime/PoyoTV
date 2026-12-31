@@ -2,12 +2,13 @@ import SwiftUI
 
 struct RootView: View {
     enum Section: String, CaseIterable, Identifiable {
-        case home = "Home", search = "Search", schedule = "Schedule", list = "My List"
+        case home = "Home", search = "Search", streams = "Streams", schedule = "Schedule", list = "My List"
         var id: Self { self }
         var icon: String {
             switch self {
             case .home: "house"
             case .search: "magnifyingglass"
+            case .streams: "play.rectangle.on.rectangle"
             case .schedule: "calendar"
             case .list: "bookmark"
             }
@@ -50,6 +51,7 @@ struct RootView: View {
         switch section ?? .home {
         case .home: HomeScreen()
         case .search: SearchScreen()
+        case .streams: Streams()
         case .schedule: ScheduleScreen()
         case .list: ListScreen()
         }

@@ -6,6 +6,8 @@ struct ShowScreen: View {
     let show: Show
     @State private var details: ShowDetails?
     @State private var problem: String?
+    @State private var releaseSearch = false
+    @State private var releaseEpisode: Int?
 
     /// What the list already knew is shown at once. The rest follows.
     private var latest: Show { details?.show ?? show }
@@ -36,6 +38,15 @@ struct ShowScreen: View {
             .padding(.bottom, 32)
         }
         .navigationTitle(latest.name)
+        .sheet(isPresented: $releaseSearch) {
+            NavigationStack {
+                Streams(show: latest, episode: releaseEpisode)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Done") { releaseSearch = false } }
+                    }
+            }
+            .presentationDetents([.large])
+        }
         .navigationBarTitleDisplayMode(.inline)
         .task {
             guard details == nil else { return }
@@ -54,6 +65,14 @@ struct ShowScreen: View {
                     Text(facts).font(.subheadline).foregroundStyle(.secondary)
                     if let genres = latest.genres, !genres.isEmpty { Text(genres.joined(separator: " · ")).font(.subheadline) }
                     buttons
+                    if latest.status != "NOT_YET_RELEASED" {
+                        Button {
+                            releaseEpisode = nil
+                            releaseSearch = true
+                        } label: {
+                            Label("Find releases", systemImage: "play.rectangle.on.rectangle")
+                        }
+                    }
                     if let next = latest.nextAiringEpisode {
                         Label("Episode \(next.episode) airs \(next.date.formatted(.relative(presentation: .named)))", systemImage: "clock")
                             .font(.subheadline)
@@ -108,6 +127,12 @@ struct ShowScreen: View {
                         .buttonStyle(.bordered)
                         .tint(library.episode(of: show) == number ? .pink : .white)
                         .accessibilityLabel("Episode \(number)")
+                        .contextMenu {
+                            Button("Find episode releases", systemImage: "magnifyingglass") {
+                                releaseEpisode = number
+                                releaseSearch = true
+                            }
+                        }
                     }
                 }
             }
