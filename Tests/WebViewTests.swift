@@ -67,6 +67,14 @@ final class WebViewTests: XCTestCase {
         XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String], ["audio"])
     }
 
+    func testNoticesAVideoThatFloats() async throws {
+        XCTAssertFalse(controller.isFloating)
+        _ = try await run("document.getElementById('video').dispatchEvent(new Event('enterpictureinpicture')); return true")
+        try await until("it floats") { self.controller.isFloating }
+        _ = try await run("document.getElementById('video').dispatchEvent(new Event('leavepictureinpicture')); return true")
+        try await until("it is back") { !self.controller.isFloating }
+    }
+
     func testPlayersCanTellThatItIsSafari() async throws {
         let agent = try await run("return navigator.userAgent") as? String
         XCTAssertTrue(try XCTUnwrap(agent).hasSuffix("Safari/605.1.15"), agent ?? "")

@@ -94,7 +94,8 @@ jobs:
         run: grep -oE "MEASURED .*" test.log | sort -u | head -9 | sed "s/^/::notice::/" || true
       - name: Show what failed
         if: failure()
-        run: grep -E "error:" test.log | sort -u | head -9 | sed "s|$PWD/||; s/^/::error::/"
+        run: |
+          grep -E "\.swift:[0-9]+(:[0-9]+)?: error:|^Test Case .* failed|Restarting after" test.log | sort -u | head -9 | sed "s|$PWD/||; s/^/::error::/"
 
   signer:
     name: Signer tests

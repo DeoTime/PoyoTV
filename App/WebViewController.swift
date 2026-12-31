@@ -24,6 +24,15 @@ final class WebViewController: UIViewController {
     private var isCheckingForUpdate = false
     private var hasCheckedAtLaunch = false
     private var hasBlockerSettled = false
+    private var blockerStart: Task<Void, Never>?
+    private var blockerProblem: String?
+    private var wantedURL: URL?
+
+    /// Every new address, also when the site changes page without a full load.
+    var onAddress: ((URL) -> Void)?
+    /// Whether a video floats over other apps, and so should go on when the player is closed.
+    private(set) var isFloating = false
+    var onFloating: (() -> Void)?
 
     /// The tests pass false, so that nothing is fetched.
     init(opensAtLaunch: Bool = true) {
@@ -33,6 +42,7 @@ final class WebViewController: UIViewController {
         blocker?.attach(to: configuration)
         webView = WKWebView(frame: .zero, configuration: configuration)
         super.init(nibName: nil, bundle: nil)
+        configuration.userContentController.add(FloatingReports(self), contentWorld: .defaultClient, name: "floating")
     }
 
     required init?(coder: NSCoder) { fatalError("Created in code only") }
@@ -45,6 +55,15 @@ final class WebViewController: UIViewController {
         // So that the site's own Autoplay and Auto Next switches work.
         configuration.mediaTypesRequiringUserActionForPlayback = []
         configuration.preferences.isElementFullscreenEnabled = true
+        // Players often sit in a frame of another site, so each frame reports for itself.
+        configuration.userContentController.addUserScript(WKUserScript(source: """
+        (() => {
+          const tell = on => webkit.messageHandlers.floating.postMessage(on);
+          document.addEventListener('webkitpresentationmodechanged', e => tell(e.target.webkitPresentationMode === 'picture-in-picture'), true);
+          document.addEventListener('enterpictureinpicture', () => tell(true), true);
+          document.addEventListener('leavepictureinpicture', () => tell(false), true);
+        })();
+        """, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .defaultClient))
         // A web view leaves this part out, and players then don't know that they are in Safari's engine.
         configuration.applicationNameForUserAgent = "Version/\(UIDevice.current.systemVersion) Safari/605.1.15"
         return configuration
@@ -71,21 +90,18 @@ final class WebViewController: UIViewController {
         setUpBlockerButton()
         layOut()
 
-        guard opensAtLaunch else { return }
-        // Also fires when the site changes page without a full load.
-        urlObservation = webView.observe(\.url) { webView, _ in
-            guard let url = webView.url, Site.isHome(url) else { return }
-            Site.lastPage = url
+        urlObservation = webView.observe(\.url) { [weak self] webView, _ in
+            guard let self, let url = webView.url, Site.isHome(url) else { return }
+            if self.opensAtLaunch { Site.lastPage = url }
+            self.onAddress?(url)
         }
+        guard opensAtLaunch else { return }
         NotificationCenter.default.addObserver(
             self, selector: #selector(cameToForeground),
             name: UIApplication.willEnterForegroundNotification, object: nil
         )
-        spinner.startAnimating()
-        Task {
-            await startBlocker()
-            openPage(Site.lastPage ?? Site.home)
-        }
+        // Straight away, so that it is ready by the time there is something to watch.
+        blockerStart = Task { await startBlocker() }
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -105,7 +121,7 @@ final class WebViewController: UIViewController {
             do {
                 try await blocker.start(in: self, webView: webView)
             } catch {
-                showNotice("uBlock couldn't start", error.localizedDescription)
+                blockerProblem = error.localizedDescription
             }
             hasBlockerSettled = true
         }
@@ -130,6 +146,23 @@ final class WebViewController: UIViewController {
 
     // MARK: Loading
 
+    /// Opens a page once uBlock is ready for it. The latest page asked for wins.
+    func open(_ url: URL) {
+        wantedURL = url
+        errorView.isHidden = true
+        if webView.url == nil { spinner.startAnimating() }
+        Task {
+            await blockerStart?.value
+            guard wantedURL == url else { return }
+            wantedURL = nil
+            openPage(url)
+            if let problem = blockerProblem {
+                blockerProblem = nil
+                showNotice("uBlock couldn't start", problem)
+            }
+        }
+    }
+
     private func openPage(_ url: URL, finding: Bool = false) {
         errorView.isHidden = true
         loadedHome = Site.home
@@ -145,7 +178,9 @@ final class WebViewController: UIViewController {
 
     @objc private func cameToForeground() {
         // Picks up a new site address typed into the iPad's Settings app.
-        if Site.home != loadedHome { openPage(Site.home) }
+        if Site.home != loadedHome {
+            if webView.url == nil { loadedHome = Site.home } else { openPage(Site.home) }
+        }
         // Launching always checks. Switching back to the app only does so now and then.
         if Updater.isCheckDue { checkForUpdate() }
     }
@@ -163,7 +198,7 @@ final class WebViewController: UIViewController {
         showNotice("Blocked \(url.host ?? url.scheme ?? "a link")", "Tap to open it in Safari", opening: url)
     }
 
-    private func showNotice(_ title: String, _ subtitle: String, opening url: URL? = nil) {
+    func showNotice(_ title: String, _ subtitle: String, opening url: URL? = nil) {
         noticeURL = url
         notice.configuration?.title = title
         notice.configuration?.subtitle = subtitle
@@ -303,6 +338,26 @@ final class WebViewController: UIViewController {
     @objc private func keyForward() { webView.goForward() }
 }
 
+// MARK: - Picture in picture
+
+extension WebViewController {
+    fileprivate func setFloating(_ isOn: Bool) {
+        guard isFloating != isOn else { return }
+        isFloating = isOn
+        onFloating?()
+    }
+
+    /// The web view keeps its message handlers alive, and this one doesn't keep the controller alive in turn.
+    private final class FloatingReports: NSObject, WKScriptMessageHandler {
+        weak var controller: WebViewController?
+        init(_ controller: WebViewController) { self.controller = controller }
+
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            controller?.setFloating(message.body as? Bool == true)
+        }
+    }
+}
+
 // MARK: - Page loads
 
 extension WebViewController: WKNavigationDelegate {
@@ -354,6 +409,7 @@ extension WebViewController: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         isOpening = false
         isFinding = false
+        setFloating(false)
         errorView.isHidden = true
         spinner.stopAnimating()
         blocker?.pageChanged()

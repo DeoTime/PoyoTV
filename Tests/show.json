@@ -1,0 +1,504 @@
+{
+ "data": {
+  "Media": {
+   "id": 159042,
+   "type": "ANIME",
+   "title": {
+    "romaji": "Tensei Shitara Ken Deshita 2nd Season",
+    "english": "Reincarnated as a Sword Season 2",
+    "native": "転生したら剣でした 第2期"
+   },
+   "coverImage": {
+    "extraLarge": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx159042-GGFwlDskc5vR.png",
+    "color": "#f19328"
+   },
+   "bannerImage": "https://s4.anilist.co/file/anilistcdn/media/anime/banner/159042-X0mqyaUFBkms.jpg",
+   "description": "First line.<br>\n<br>\nA <i>second</i> one &amp; the end.",
+   "format": "ONA",
+   "status": "FINISHED",
+   "episodes": 12,
+   "duration": 23,
+   "season": "FALL",
+   "seasonYear": 2026,
+   "averageScore": 75,
+   "genres": [
+    "Action",
+    "Adventure",
+    "Fantasy"
+   ],
+   "synonyms": [
+    "Reincarnated as a Sword II",
+    "I Became the Sword by Transmigrating 2",
+    "TenKen 2",
+    "ซวยเหลือหลาย เกิดใหม่กลายเป็นดาบ ภาค 2",
+    "TENKEN - Reincarnato in una spada"
+   ],
+   "isAdult": false,
+   "nextAiringEpisode": null,
+   "relations": {
+    "edges": [
+     {
+      "relationType": "SOURCE",
+      "node": {
+       "id": 97466,
+       "type": "MANGA",
+       "title": {
+        "romaji": "Tensei Shitara Ken Deshita",
+        "english": "Reincarnated as a Sword",
+        "native": "転生したら剣でした"
+       },
+       "coverImage": {
+        "extraLarge": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx97466-W6l3O260srMZ.jpg",
+        "color": "#e443a1"
+       },
+       "bannerImage": "https://s4.anilist.co/file/anilistcdn/media/manga/banner/97466-qHAVGtN7g0ti.jpg",
+       "description": "First line.<br>\n<br>\nA <i>second</i> one &amp; the end.",
+       "format": "NOVEL",
+       "status": "RELEASING",
+       "episodes": null,
+       "duration": null,
+       "season": null,
+       "seasonYear": null,
+       "averageScore": 78,
+       "genres": [
+        "Action",
+        "Adventure",
+        "Fantasy"
+       ],
+       "synonyms": [
+        "TenKen",
+        "I Was a Sword When I Reincarnated",
+        "ซวยเหลือหลาย เกิดใหม่กลายเป็นดาบ"
+       ],
+       "isAdult": false,
+       "nextAiringEpisode": null
+      }
+     },
+     {
+      "relationType": "PREQUEL",
+      "node": {
+       "id": 139587,
+       "type": "ANIME",
+       "title": {
+        "romaji": "Tensei Shitara Ken Deshita",
+        "english": "Reincarnated as a Sword",
+        "native": "転生したら剣でした"
+       },
+       "coverImage": {
+        "extraLarge": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx139587-rbZVcigCRtHY.jpg",
+        "color": "#e4a135"
+       },
+       "bannerImage": "https://s4.anilist.co/file/anilistcdn/media/anime/banner/139587-XFbotQOPcLC4.jpg",
+       "description": "First line.<br>\n<br>\nA <i>second</i> one &amp; the end.",
+       "format": "ONA",
+       "status": "FINISHED",
+       "episodes": 12,
+       "duration": 24,
+       "season": "FALL",
+       "seasonYear": 2022,
+       "averageScore": 74,
+       "genres": [
+        "Action",
+        "Adventure",
+        "Fantasy"
+       ],
+       "synonyms": [
+        "I Became the Sword by Transmigrating",
+        "TenKen",
+        "ซวยเหลือหลาย เกิดใหม่กลายเป็นดาบ",
+        "TENKEN - Reincarnato in una spada",
+        "轉生就是劍"
+       ],
+       "isAdult": false,
+       "nextAiringEpisode": null
+      }
+     },
+     {
+      "relationType": "ALTERNATIVE",
+      "node": {
+       "id": 98014,
+       "type": "MANGA",
+       "title": {
+        "romaji": "Tensei Shitara Ken Deshita",
+        "english": "Reincarnated as a Sword",
+        "native": "転生したら剣でした"
+       },
+       "coverImage": {
+        "extraLarge": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/nx98014-R2uPBlpQWTzJ.jpg",
+        "color": "#e45d78"
+       },
+       "bannerImage": "https://s4.anilist.co/file/anilistcdn/media/manga/banner/98014-HBbKBQLSQGks.jpg",
+       "description": "First line.<br>\n<br>\nA <i>second</i> one &amp; the end.",
+       "format": "MANGA",
+       "status": "RELEASING",
+       "episodes": null,
+       "duration": null,
+       "season": null,
+       "seasonYear": null,
+       "averageScore": 73,
+       "genres": [
+        "Action",
+        "Adventure",
+        "Comedy",
+        "Fantasy"
+       ],
+       "synonyms": [
+        "TenKen",
+        "I Was a Sword When I Reincarnated"
+       ],
+       "isAdult": false,
+       "nextAiringEpisode": null
+      }
+     },
+     {
+      "relationType": "SEQUEL",
+      "node": {
+       "id": 221501,
+       "type": "ANIME",
+       "title": {
+        "romaji": "Tensei Shitara Ken Deshita 3rd Season",
+        "english": null,
+        "native": "転生したら剣でした 第3期"
+       },
+       "coverImage": {
+        "extraLarge": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx221501-RMXCO4PX6BSX.jpg",
+        "color": "#5d78e4"
+       },
+       "bannerImage": null,
+       "description": "First line.<br>\n<br>\nA <i>second</i> one &amp; the end.",
+       "format": "TV",
+       "status": "NOT_YET_RELEASED",
+       "episodes": null,
+       "duration": null,
+       "season": null,
+       "seasonYear": null,
+       "averageScore": null,
+       "genres": [
+        "Action",
+        "Adventure",
+        "Fantasy"
+       ],
+       "synonyms": [
+        "Reincarnated as a Sword Season 3"
+       ],
+       "isAdult": false,
+       "nextAiringEpisode": null
+      }
+     }
+    ]
+   },
+   "recommendations": {
+    "nodes": [
+     {
+      "mediaRecommendation": {
+       "id": 101280,
+       "type": "ANIME",
+       "title": {
+        "romaji": "Tensei Shitara Slime Datta Ken",
+        "english": "That Time I Got Reincarnated as a Slime",
+        "native": "転生したらスライムだった件"
+       },
+       "coverImage": {
+        "extraLarge": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx101280-tDxCVJm714nt.jpg",
+        "color": "#5daef1"
+       },
+       "bannerImage": "https://s4.anilist.co/file/anilistcdn/media/anime/banner/101280-9t7J3774n955.jpg",
+       "description": "First line.<br>\n<br>\nA <i>second</i> one &amp; the end.",
+       "format": "TV",
+       "status": "FINISHED",
+       "episodes": 24,
+       "duration": 24,
+       "season": "FALL",
+       "seasonYear": 2018,
+       "averageScore": 80,
+       "genres": [
+        "Action",
+        "Adventure",
+        "Comedy",
+        "Fantasy"
+       ],
+       "synonyms": [
+        "転スラ",
+        "TenSura",
+        "Vita da Slime",
+        "Moi, quand je me réincarne en Slime",
+        "关于我转生变成史莱姆这档事",
+        "เกิดใหม่ทั้งทีก็เป็นสไลม์ไปซะแล้ว",
+        "Meine Wiedergeburt als Schleim in einer anderen Welt",
+        "О моём перерождении в слизь",
+        "TTIGRAAS",
+        "Lúc đó tôi đã chuyển sinh thành Slime",
+        "Bereinkarnasi Malah Menjadi Slime",
+        "Odrodzony jako galareta"
+       ],
+       "isAdult": false,
+       "nextAiringEpisode": null
+      }
+     },
+     {
+      "mediaRecommendation": {
+       "id": 156891,
+       "type": "ANIME",
+       "title": {
+        "romaji": "Saijaku Tamer wa Gomi Hiroi no Tabi wo Hajimemashita.",
+        "english": "The Weakest Tamer Began a Journey to Pick Up Trash",
+        "native": "最弱テイマーはゴミ拾いの旅を始めました。"
+       },
+       "coverImage": {
+        "extraLarge": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx156891-bw91QNdptQEG.jpg",
+        "color": "#e48650"
+       },
+       "bannerImage": "https://s4.anilist.co/file/anilistcdn/media/anime/banner/156891-VdUOlIqn48TE.jpg",
+       "description": "First line.<br>\n<br>\nA <i>second</i> one &amp; the end.",
+       "format": "TV",
+       "status": "FINISHED",
+       "episodes": 12,
+       "duration": 24,
+       "season": "WINTER",
+       "seasonYear": 2024,
+       "averageScore": 74,
+       "genres": [
+        "Adventure",
+        "Fantasy"
+       ],
+       "synonyms": [
+        "การผจญภัยของเทมเมอร์มือใหม่กับสไลม์สุดด๋อย",
+        "最弱魔物使開始了撿垃圾之旅。",
+        "Слабейшая укротительница отправляется в путешествие по сбору мусора",
+        "Kẻ Thuần Hóa Yếu Nhất Bắt Đầu Hành Trình Nhặt Rác"
+       ],
+       "isAdult": false,
+       "nextAiringEpisode": null
+      }
+     },
+     {
+      "mediaRecommendation": {
+       "id": 211778,
+       "type": "ANIME",
+       "title": {
+        "romaji": "Sekai Saikyou no Majo, Hajimemashita",
+        "english": "The World's Strongest Witch",
+        "native": "世界最強の魔女、始めました"
+       },
+       "coverImage": {
+        "extraLarge": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx211778-0MXK5HqVFBYH.jpg",
+        "color": "#5dbbf1"
+       },
+       "bannerImage": "https://s4.anilist.co/file/anilistcdn/media/anime/banner/211778-ZbXEhqfFkj62.jpg",
+       "description": "First line.<br>\n<br>\nA <i>second</i> one &amp; the end.",
+       "format": "TV",
+       "status": "FINISHED",
+       "episodes": 12,
+       "duration": 24,
+       "season": "FALL",
+       "seasonYear": 2026,
+       "averageScore": 72,
+       "genres": [
+        "Action",
+        "Comedy",
+        "Fantasy"
+       ],
+       "synonyms": [
+        "Sekai Saikyou no Majo, Hajimemashita: Watashi dake \"Kouryaku Site\" wo Mireru Sekai de Jiyuu ni Ikimasu",
+        "世界最強の魔女、始めました　～私だけ『攻略サイト』を見れる世界で自由に生きます～",
+        "Sekamajo",
+        "せかまじょ",
+        "แม่มดสุดแกร่งแห่งปฐพี ออกโรงแล้วค่ะ"
+       ],
+       "isAdult": false,
+       "nextAiringEpisode": null
+      }
+     },
+     {
+      "mediaRecommendation": {
+       "id": 108617,
+       "type": "ANIME",
+       "title": {
+        "romaji": "Somali to Mori no Kamisama",
+        "english": "Somali and the Forest Spirit",
+        "native": "ソマリと森の神様"
+       },
+       "coverImage": {
+        "extraLarge": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx108617-PgoYLgWzzm0c.png",
+        "color": "#28bbe4"
+       },
+       "bannerImage": "https://s4.anilist.co/file/anilistcdn/media/anime/banner/108617-K5pexm0OYdJl.jpg",
+       "description": "First line.<br>\n<br>\nA <i>second</i> one &amp; the end.",
+       "format": "TV",
+       "status": "FINISHED",
+       "episodes": 12,
+       "duration": 24,
+       "season": "WINTER",
+       "seasonYear": 2020,
+       "averageScore": 76,
+       "genres": [
+        "Adventure",
+        "Drama",
+        "Fantasy",
+        "Slice of Life"
+       ],
+       "synonyms": [
+        "Somari and the Guardian of the Forest",
+        " Somali et l'esprit de la forêt"
+       ],
+       "isAdult": false,
+       "nextAiringEpisode": null
+      }
+     },
+     {
+      "mediaRecommendation": {
+       "id": 112608,
+       "type": "ANIME",
+       "title": {
+        "romaji": "Slime Taoshite 300-nen, Shiranai Uchi ni Level MAX ni Nattemashita",
+        "english": "I've Been Killing Slimes for 300 Years and Maxed Out My Level",
+        "native": "スライム倒して300年、知らないうちにレベルMAXになってました"
+       },
+       "coverImage": {
+        "extraLarge": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx112608-T3OKdLhxYUfe.png",
+        "color": "#5dc9e4"
+       },
+       "bannerImage": "https://s4.anilist.co/file/anilistcdn/media/anime/banner/112608-MGv0rMEhEWq5.jpg",
+       "description": "First line.<br>\n<br>\nA <i>second</i> one &amp; the end.",
+       "format": "TV",
+       "status": "FINISHED",
+       "episodes": 12,
+       "duration": 24,
+       "season": "SPRING",
+       "seasonYear": 2021,
+       "averageScore": 68,
+       "genres": [
+        "Adventure",
+        "Comedy",
+        "Fantasy",
+        "Slice of Life"
+       ],
+       "synonyms": [
+        "Slime 300",
+        "打了300年的史莱姆，不知不觉就练到了满级",
+        "La Sorcière invincible tueuse de Slime depuis 300 ans",
+        "ล่าสไลม์มา 300 ปีรู้ตัวอีกทีก็เลเวล MAX ซะแล้ว",
+        "Tanpa Sadar Levelku Mentok Setelah Membasmi Slime Selama 300 Tahun",
+        "Я 300 лет убивала слизь и прокачалась на максимум"
+       ],
+       "isAdult": false,
+       "nextAiringEpisode": null
+      }
+     },
+     {
+      "mediaRecommendation": {
+       "id": 114340,
+       "type": "ANIME",
+       "title": {
+        "romaji": "Kuma Kuma Kuma Bear",
+        "english": "Kuma Kuma Kuma Bear",
+        "native": "くまクマ熊ベアー"
+       },
+       "coverImage": {
+        "extraLarge": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx114340-9KovjbYWlNGa.jpg",
+        "color": "#5df1bb"
+       },
+       "bannerImage": "https://s4.anilist.co/file/anilistcdn/media/anime/banner/114340-PRSttoJlUNG0.jpg",
+       "description": "First line.<br>\n<br>\nA <i>second</i> one &amp; the end.",
+       "format": "TV",
+       "status": "FINISHED",
+       "episodes": 12,
+       "duration": 24,
+       "season": "FALL",
+       "seasonYear": 2020,
+       "averageScore": 70,
+       "genres": [
+        "Adventure",
+        "Comedy",
+        "Fantasy",
+        "Slice of Life"
+       ],
+       "synonyms": [
+        "The Bears Bear a Bare Kuma",
+        "熊熊勇闯异世界",
+        "Ми-ми-ми-мишка"
+       ],
+       "isAdult": false,
+       "nextAiringEpisode": null
+      }
+     },
+     {
+      "mediaRecommendation": {
+       "id": 152765,
+       "type": "ANIME",
+       "title": {
+        "romaji": "Rougo ni Sonaete Isekai de 8-manmai no Kinka wo Tamemasu",
+        "english": "Saving 80,000 Gold in Another World for My Retirement",
+        "native": "老後に備えて異世界で８万枚の金貨を貯めます"
+       },
+       "coverImage": {
+        "extraLarge": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx152765-X6VRli3GPkVs.jpg",
+        "color": "#e4c950"
+       },
+       "bannerImage": "https://s4.anilist.co/file/anilistcdn/media/anime/banner/152765-tMtUutoAagX7.jpg",
+       "description": "First line.<br>\n<br>\nA <i>second</i> one &amp; the end.",
+       "format": "TV",
+       "status": "FINISHED",
+       "episodes": 12,
+       "duration": 23,
+       "season": "WINTER",
+       "seasonYear": 2023,
+       "averageScore": 68,
+       "genres": [
+        "Comedy",
+        "Fantasy",
+        "Slice of Life"
+       ],
+       "synonyms": [
+        "Roukin",
+        "เก็บเงินต่างโลก 8 หมื่นเหรียญ ไว้ใช้ยามเกษียณไงคะ",
+        "J'épargne 80 000 pièces d'or dans un autre monde pour ma retraite",
+        "为了养老金去异世界存八万金",
+        "Коплю 80 тысяч золотых в другом мире на пенсию",
+        "為了養老，我要在異世界存8萬枚金幣"
+       ],
+       "isAdult": false,
+       "nextAiringEpisode": null
+      }
+     },
+     {
+      "mediaRecommendation": {
+       "id": 101227,
+       "type": "ANIME",
+       "title": {
+        "romaji": "Watashi, Nouryoku wa Heikinchi de tte Itta yo ne!",
+        "english": "Didn't I Say to Make My Abilities Average in the Next Life?!",
+        "native": "私、能力は平均値でって言ったよね！"
+       },
+       "coverImage": {
+        "extraLarge": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx101227-PUPavhaClwfa.jpg",
+        "color": "#e4bb50"
+       },
+       "bannerImage": "https://s4.anilist.co/file/anilistcdn/media/anime/banner/101227-hGIZHBjTowqe.jpg",
+       "description": "First line.<br>\n<br>\nA <i>second</i> one &amp; the end.",
+       "format": "TV",
+       "status": "FINISHED",
+       "episodes": 12,
+       "duration": 24,
+       "season": "FALL",
+       "seasonYear": 2019,
+       "averageScore": 66,
+       "genres": [
+        "Action",
+        "Adventure",
+        "Comedy",
+        "Fantasy"
+       ],
+       "synonyms": [
+        "Noukin",
+        "ก็บอกว่าขอแค่ค่าเฉลี่ยไงล่ะคะ!"
+       ],
+       "isAdult": false,
+       "nextAiringEpisode": null
+      }
+     }
+    ]
+   }
+  }
+ }
+}
