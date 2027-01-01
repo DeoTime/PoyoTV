@@ -54,7 +54,7 @@ enum SkipTimes {
         }
     }
 
-    static func read(_ data: Data, length: Double) throws -> [SkipPart] {
+    nonisolated static func read(_ data: Data, length: Double) throws -> [SkipPart] {
         try JSONDecoder().decode(Answer.self, from: data).results.compactMap { found in
             let start = max(0, found.interval.startTime), end = min(length, found.interval.endTime)
             // In another cut of the episode the same part is somewhere else.
