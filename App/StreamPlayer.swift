@@ -19,6 +19,9 @@ struct StreamPlayer: View {
     @State private var showsControls = true
     @State private var filling = false
     @State private var hiding: Task<Void, Never>?
+    /// Whether skipping is offered even while the controls are hidden.
+    @State private var offers = false
+    @State private var offering: Task<Void, Never>?
     /// Where the bar is held while it is dragged.
     @State private var held: Double?
 
@@ -53,8 +56,17 @@ struct StreamPlayer: View {
                 .opacity(isShown ? 1 : 0)
                 .allowsHitTesting(isShown)
                 .accessibilityHidden(!isShown)
+            if let part = playback.part, offers || isShown, held == nil {
+                SkipButton(part: part) { playback.seek(to: part.end) }
+                    .padding(.trailing, 28)
+                    .padding(.bottom, isShown ? 84 : 44)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .transition(.opacity)
+            }
         }
         .animation(.easeOut(duration: 0.2), value: isShown)
+        .animation(.easeOut(duration: 0.2), value: playback.part)
+        .animation(.easeOut(duration: 0.2), value: offers)
         .statusBarHidden(true)
         .persistentSystemOverlays(isShown ? .automatic : .hidden)
         .preferredColorScheme(.dark)
@@ -65,6 +77,7 @@ struct StreamPlayer: View {
         }
         .onDisappear {
             hiding?.cancel()
+            offering?.cancel()
             playback.close()
         }
         .onChange(of: playback.isReady) {
@@ -75,6 +88,7 @@ struct StreamPlayer: View {
             if held != nil { hiding?.cancel() } else { touch() }
         }
         .onChange(of: playback.isPlaying) { touch() }
+        .onChange(of: playback.part) { offer() }
         .onChange(of: playback.reason) { held = nil }
         .accessibilityAction(.escape) { dismiss() }
     }
@@ -111,6 +125,17 @@ struct StreamPlayer: View {
         hiding = Task {
             try? await Task.sleep(for: .seconds(4))
             if !Task.isCancelled, playback.isPlaying, playback.isReady, held == nil { showsControls = false }
+        }
+    }
+
+    /// For a while it is there by itself. After that it comes and goes with the controls.
+    private func offer() {
+        offering?.cancel()
+        offers = playback.part != nil
+        guard offers else { return }
+        offering = Task {
+            try? await Task.sleep(for: .seconds(10))
+            if !Task.isCancelled { offers = false }
         }
     }
 

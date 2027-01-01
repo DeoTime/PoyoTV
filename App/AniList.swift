@@ -209,6 +209,8 @@ enum AniList {
       relations { edges { relationType(version: 2) node { ...card } } }
       recommendations(perPage: 16, sort: RATING_DESC) { nodes { mediaRecommendation { ...card } } } } }
     """
+    /// Other sites count shows by their number on MyAnimeList.
+    nonisolated static let numberQuery = "query ($id: Int) { Media(id: $id, type: ANIME) { idMal ...card } }"
     nonisolated static let scheduleQuery = """
     query ($from: Int, $to: Int, $page: Int) { Page(page: $page, perPage: 50) { pageInfo { hasNextPage }
       airingSchedules(airingAt_greater: $from, airingAt_lesser: $to, sort: TIME) { id airingAt episode media { ...card } } } }
@@ -230,6 +232,14 @@ enum AniList {
     static func show(_ id: Int) async throws -> ShowDetails {
         struct Answer: Decodable { let Media: ShowDetails }
         return try await (ask(showQuery, ["id": id]) as Answer).Media
+    }
+
+    static func malID(of show: Int) async throws -> Int? {
+        struct Answer: Decodable {
+            struct Media: Decodable { let idMal: Int? }
+            let Media: Media
+        }
+        return try await (ask(numberQuery, ["id": show]) as Answer).Media.idMal
     }
 
     static func schedule(on day: Date, calendar: Calendar = .current) async throws -> [AiringEpisode] {

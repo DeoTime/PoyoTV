@@ -51,6 +51,9 @@ final class PlayerLayoutTests: XCTestCase {
                 Text("It's a long way home.").font(.title3.bold()).foregroundStyle(.white).shadow(color: .black, radius: 2, y: 1)
                     .offset(y: min(size.width*0.23, size.height*0.39))
                 StreamControls(model: model, held: .constant(name == "portrait" ? 1152.0 : nil)) { _ in }
+                SkipButton(part: SkipPart(kind: .opening, start: 700, end: 790)) {}
+                    .padding(.trailing, 28).padding(.bottom, 84)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             }
             .preferredColorScheme(.dark)
             .frame(width: size.width, height: size.height)

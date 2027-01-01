@@ -28,6 +28,8 @@ final class StreamPlayback: NSObject, ObservableObject {
     @Published private(set) var time: Double
     /// What has been loaded around the place it is at, as places in the video.
     @Published private(set) var buffered: ClosedRange<Double>?
+    /// The opening, the ending and a recap, as far as they are known.
+    @Published private(set) var parts: [SkipPart] = []
     @Published private(set) var isFloating = false
     @Published private(set) var rate: Float = 1
 
@@ -40,6 +42,7 @@ final class StreamPlayback: NSObject, ObservableObject {
     private var audio: Int?
     private var captions: Int?
     private var work: Task<Void, Never>?
+    private var asking: Task<Void, Never>?
     private var readyAt = Date.distantPast
     /// When something other than the buttons here stopped it.
     private var stoppedAt = Date.distantPast
@@ -74,6 +77,8 @@ final class StreamPlayback: NSObject, ObservableObject {
 
     /// The whole video, once the server has said how long it is.
     var duration: Double? { stream?.duration.flatMap { $0 > 0 ? $0 : nil } }
+    /// The part it is in, if that can be skipped.
+    var part: SkipPart? { isReady ? parts.first { $0.covers(time) } : nil }
     /// How far the stream reaches so far.
     var reach: Double {
         let end = player.currentItem?.seekableTimeRanges.last?.timeRangeValue.end.seconds ?? 0
@@ -124,6 +129,7 @@ final class StreamPlayback: NSObject, ObservableObject {
         isClosed = true
         isReady = false
         work?.cancel()
+        asking?.cancel()
         letSleep()
         player.pause()
         player.replaceCurrentItem(with: nil)
@@ -177,6 +183,7 @@ final class StreamPlayback: NSObject, ObservableObject {
             if isPlaying { start() }
             showNowPlaying()
             letSleep()
+            findParts()
             try await watch(item, state.id)
         } catch {
             if !Task.isCancelled { fail(error.localizedDescription) }
@@ -201,7 +208,21 @@ final class StreamPlayback: NSObject, ObservableObject {
     private func show(_ state: StreamAPI.Playback) {
         var state = state
         if state.duration == nil { state.duration = stream?.duration }
+        if state.skips == nil { state.skips = stream?.skips }
         stream = state
+    }
+
+    /// Asks once. A new stream of the same file has the same parts.
+    private func findParts() {
+        let marked = stream?.skips ?? []
+        if parts.isEmpty { parts = marked }
+        guard asking == nil, let show = selection.file.show ?? selection.show?.id, let episode = selection.file.episode,
+              let duration, !Set(marked.map(\.kind)).isSuperset(of: [.opening, .ending]) else { return }
+        asking = Task { [weak self] in
+            let found = try? await SkipTimes.find(show: show, episode: episode, length: duration)
+            guard let self, !Task.isCancelled else { return }
+            if let found { self.parts = SkipPart.merge(marked, found) } else { self.asking = nil }
+        }
     }
 
     /// Notices when the stream breaks, and keeps the server from tidying it away during a long pause.

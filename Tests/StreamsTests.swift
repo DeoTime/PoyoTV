@@ -94,6 +94,57 @@ final class StreamsTests: XCTestCase {
         XCTAssertNil(StreamPlayback.loaded([], base: 0, around: 0))
     }
 
+    func testThePartsOfAFile() throws {
+        let play = try JSONDecoder().decode(StreamAPI.Playback.self, from: Data(#"{"id":"test","status":"ready","message":"Ready","audio":[],"subtitles":[],"skips":[{"kind":"op","start":91,"end":108.5},{"kind":"ed","start":1324,"end":1420}]}"#.utf8))
+        let parts = try XCTUnwrap(play.skips)
+        XCTAssertEqual(parts.map(\.title), ["Skip Opening", "Skip Ending"])
+        XCTAssertEqual([90.9, 91, 106, 107, 108.5].map(parts[0].covers), [false, true, true, false, false])
+    }
+
+    func testTheFilesOwnMarksCountFirst() {
+        let opening = SkipPart(kind: .opening, start: 91, end: 108), other = SkipPart(kind: .opening, start: 0, end: 90)
+        let ending = SkipPart(kind: .ending, start: 1324, end: 1415), recap = SkipPart(kind: .recap, start: 80, end: 120)
+        XCTAssertEqual(SkipPart.merge([opening], [other, ending, recap]), [opening, ending])
+        XCTAssertEqual(SkipPart.merge([], [other, ending]), [other, ending])
+    }
+
+    private func found(_ kind: String, _ start: Double, _ end: Double, _ length: Double) -> String {
+        #"{"interval":{"startTime":\#(start),"endTime":\#(end)},"skipType":"\#(kind)","skipId":"x","episodeLength":\#(length)}"#
+    }
+
+    func testOnlyTimesOfTheSameCutCount() throws {
+        let answer = [found("op", -0.5, 90, 1420), found("ed", 1324.8, 1425, 1422.5), found("recap", 100, 130, 1446), found("mixed-op", 1, 90, 1420),
+                      found("op", 50, 52, 1420), found("op", 0, 900, 1420)].joined(separator: ",")
+        let parts = try SkipTimes.read(Data(#"{"found":true,"results":[\#(answer)]}"#.utf8), length: 1420)
+        XCTAssertEqual(parts, [SkipPart(kind: .opening, start: 0, end: 90), SkipPart(kind: .ending, start: 1324.8, end: 1420)])
+    }
+
+    @MainActor
+    func testAsksForTheEpisodeByItsOtherNumber() async throws {
+        let (old, before) = (AniList.send, SkipTimes.send)
+        defer { AniList.send = old; SkipTimes.send = before; AniList.forgetAnswers() }
+        AniList.forgetAnswers()
+        func answer(_ text: String, _ code: Int, _ request: URLRequest) -> (Data, URLResponse) {
+            (Data(text.utf8), HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: nil)!)
+        }
+        AniList.send = { answer(#"{"data":{"Media":{"idMal":47790}}}"#, 200, $0) }
+        var asked: URL?
+        let one = #"{"found":true,"results":[\#(found("op", 0, 90, 1420))]}"#
+        SkipTimes.send = { asked = $0.url; return answer(one, 200, $0) }
+        let parts = try await SkipTimes.find(show: 129898, episode: 1, length: 1420.04)
+        XCTAssertEqual(parts, [SkipPart(kind: .opening, start: 0, end: 90)])
+        XCTAssertEqual(asked?.path, "/v2/skip-times/47790/1")
+        XCTAssertEqual(asked?.query(percentEncoded: false), "types[]=op&types[]=ed&types[]=recap&episodeLength=1420.040")
+        SkipTimes.send = { answer(#"{"found":false,"results":[]}"#, 404, $0) }
+        let none = try await SkipTimes.find(show: 129898, episode: 2, length: 1420)
+        XCTAssertEqual(none, [])
+        SkipTimes.send = { answer("", 500, $0) }
+        do {
+            _ = try await SkipTimes.find(show: 129898, episode: 2, length: 1420)
+            XCTFail("It may work the next time")
+        } catch {}
+    }
+
     func testTimesAreTheVideosOwn() {
         XCTAssertEqual(StreamPlayback.clock(0), "0:00")
         XCTAssertEqual(StreamPlayback.clock(754.9), "12:34")

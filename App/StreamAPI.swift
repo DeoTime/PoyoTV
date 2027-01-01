@@ -77,6 +77,8 @@ struct StreamAPI {
         /// Where in the video the stream begins, and how long the video is. A server from before these leaves them out.
         var start: Double?
         var duration: Double?
+        /// The parts that the file itself marks as opening, ending or recap.
+        var skips: [SkipPart]?
     }
     struct Pairing: Decodable { let token: String }
     struct Reply: Decodable { let ok: Bool }
