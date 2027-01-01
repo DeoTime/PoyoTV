@@ -101,6 +101,17 @@ final class StreamsTests: XCTestCase {
         XCTAssertEqual([90.9, 91, 106, 107, 108.5].map(parts[0].covers), [false, true, true, false, false])
     }
 
+    func testNothingIsLeftToSkipWhereASkipLands() {
+        let ending = SkipPart(kind: .ending, start: 1324, end: 1420)
+        XCTAssertEqual(StreamPlayback.part(of: [ending], at: 1400, duration: 1420), ending)
+        guard case .within(let landing) = StreamPlayback.move(to: ending.end, base: 0, reach: 1420, duration: 1420, canReopen: true) else {
+            return XCTFail("It is all there")
+        }
+        XCTAssertNil(StreamPlayback.part(of: [ending], at: landing, duration: 1420))
+        XCTAssertNil(StreamPlayback.part(of: [ending], at: landing - 0.1, duration: 1420))
+        XCTAssertEqual(StreamPlayback.part(of: [ending], at: 1416, duration: nil), ending)
+    }
+
     func testTheFilesOwnMarksCountFirst() {
         let opening = SkipPart(kind: .opening, start: 91, end: 108), other = SkipPart(kind: .opening, start: 0, end: 90)
         let ending = SkipPart(kind: .ending, start: 1324, end: 1415), recap = SkipPart(kind: .recap, start: 80, end: 120)

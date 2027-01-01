@@ -78,7 +78,11 @@ final class StreamPlayback: NSObject, ObservableObject {
     /// The whole video, once the server has said how long it is.
     var duration: Double? { stream?.duration.flatMap { $0 > 0 ? $0 : nil } }
     /// The part it is in, if that can be skipped.
-    var part: SkipPart? { isReady ? parts.first { $0.covers(time) } : nil }
+    var part: SkipPart? { isReady ? Self.part(of: parts, at: time, duration: duration) : nil }
+    /// Skipping can't go past the last seconds of the video, and from there it has nothing to offer.
+    nonisolated static func part(of parts: [SkipPart], at time: Double, duration: Double?) -> SkipPart? {
+        parts.first { $0.covers(time) && time < clamp($0.end, duration) - 0.5 }
+    }
     /// How far the stream reaches so far.
     var reach: Double {
         let end = player.currentItem?.seekableTimeRanges.last?.timeRangeValue.end.seconds ?? 0
@@ -219,9 +223,14 @@ final class StreamPlayback: NSObject, ObservableObject {
         guard asking == nil, let show = selection.file.show ?? selection.show?.id, let episode = selection.file.episode,
               let duration, !Set(marked.map(\.kind)).isSuperset(of: [.opening, .ending]) else { return }
         asking = Task { [weak self] in
-            let found = try? await SkipTimes.find(show: show, episode: episode, length: duration)
-            guard let self, !Task.isCancelled else { return }
-            if let found { self.parts = SkipPart.merge(marked, found) } else { self.asking = nil }
+            // The ending is still far away, so a service that is busy now gets another chance.
+            for pause in [0, 30, 120, 300] {
+                try? await Task.sleep(for: .seconds(pause))
+                if Task.isCancelled { return }
+                guard let found = try? await SkipTimes.find(show: show, episode: episode, length: duration) else { continue }
+                if !Task.isCancelled { self?.parts = SkipPart.merge(marked, found) }
+                return
+            }
         }
     }
 
