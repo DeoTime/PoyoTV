@@ -6,6 +6,8 @@ struct EpisodeSidebar: View {
     let count: Int
     let current: Int?
     let played: Set<Int>
+    /// Whether it is over the picture, and not beside it.
+    let covers: Bool
     let choose: (Int) -> Void
     let mark: (Int, Bool) -> Void
     let close: () -> Void
@@ -30,6 +32,7 @@ struct EpisodeSidebar: View {
                         .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .accessibilityLabel("Hide episodes")
+                .keyboardShortcut(covers ? .cancelAction : nil)
             }
             .padding(.leading, 18).padding(.trailing, 8).padding(.vertical, 12)
             Divider()
@@ -52,6 +55,7 @@ struct EpisodeSidebar: View {
         .foregroundStyle(.white)
         .background { Color(white: 0.09).ignoresSafeArea() }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .accessibilityAction(.escape, close)
     }
 
     private func row(_ number: Int) -> some View {

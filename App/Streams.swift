@@ -92,6 +92,8 @@ struct EpisodePlayer: View {
             let isOpen = hasEpisodes && (beside ? showsBeside : showsOver)
             HStack(spacing: 0) {
                 stage(beside: beside).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    // With that, Escape is for the list while it covers the picture.
+                    .disabled(isOpen && !beside)
                     .accessibilityHidden(isOpen && !beside)
                 if isOpen, beside {
                     sidebar(beside: true).frame(width: 310).transition(.move(edge: .trailing))
@@ -108,6 +110,7 @@ struct EpisodePlayer: View {
                 }
             }
             .animation(.easeOut(duration: 0.22), value: isOpen)
+            .onChange(of: beside) { showsOver = false }
         }
         .background { Color.black.ignoresSafeArea() }
         .preferredColorScheme(.dark).tint(.pink)
@@ -120,7 +123,8 @@ struct EpisodePlayer: View {
 
     @ViewBuilder private func sidebar(beside: Bool) -> some View {
         if let show {
-            EpisodeSidebar(show: show, count: count, current: episode, played: library.played(show.id), choose: { number in
+            EpisodeSidebar(show: show, count: count, current: episode, played: library.played(show.id),
+                           covers: !beside, choose: { number in
                 showsOver = false
                 play(number)
             }, mark: { number, played in
@@ -262,10 +266,10 @@ struct Streams: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { job in Text("This deletes all downloaded files for \(job.displayName) from your server.") }
-        .fullScreenCover(item: $playing) { item in
+        .fullScreenCover(item: $playing, onDismiss: { connection = StreamAPI.saved() }) { item in
             EpisodePlayer(selection: item)
         }
-        .task(id: downloads && connection != nil) {
+        .task(id: downloads ? connection?.token : nil) {
             guard downloads, let connection else { return }
             let api = StreamAPI(connection: connection)
             while !Task.isCancelled {
@@ -333,7 +337,11 @@ struct Streams: View {
 
     private func failed(_ error: Error) {
         if Task.isCancelled { return }
-        if (error as? StreamAPI.Failure)?.expired == true { disconnect() }
+        if (error as? StreamAPI.Failure)?.expired == true {
+            // The player can have paired again since. Only the key that was refused may go.
+            if let newer = StreamAPI.saved(), newer != connection { connection = newer; return }
+            disconnect()
+        }
         problem = error.localizedDescription
     }
 
@@ -348,7 +356,7 @@ struct Streams: View {
         do {
             let next: StreamAPI.Shelf = try await api.call("jobs")
             if !Task.isCancelled, connection == api.connection { shelf = next }
-        } catch { failed(error) }
+        } catch { if connection == api.connection { failed(error) } }
     }
 
     private func start(_ api: StreamAPI, id: Int, file: StreamAPI.File) {

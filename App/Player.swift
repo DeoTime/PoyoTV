@@ -34,7 +34,7 @@ final class Player: ObservableObject {
         asked = show
         begin()
         // Still there from before, so it goes on where it was.
-        if let current, current.show.id == show.id, current.episode == episode { return }
+        if let current, current.show.id == show.id, current.episode == episode { return library.note(show, episode: episode) }
         current = nil
         if let path = library.path(show.id) { return openPage(Miruro.watchPage(path, episode: episode)) }
         finding = show

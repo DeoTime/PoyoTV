@@ -69,7 +69,9 @@ final class PlayerTests: XCTestCase {
         opened = []
         player.close()
         XCTAssertFalse(player.isOpen)
+        library.setPlayed(false, 3, of: show.id)
         player.watch(show, episode: 3)
+        XCTAssertEqual(library.played(show.id), [3])
         XCTAssertTrue(player.isOpen)
         XCTAssertEqual(opened, [], "It is still there")
         player.watch(show, episode: 4)
