@@ -14,10 +14,12 @@ struct StreamControls: View {
         let canSeek: Bool
         let waiting, playing, filling, floating, canFloat: Bool
         let speed: Float
+        /// Whether there are other episodes to choose from.
+        var hasEpisodes = false
 
-        static func preparing(_ title: String) -> Self {
+        static func preparing(_ title: String, hasEpisodes: Bool = false) -> Self {
             Self(title: title, stream: nil, time: 0, length: 1, buffered: nil, ready: false, canSeek: false, waiting: true,
-                 playing: false, filling: false, floating: false, canFloat: false, speed: 1)
+                 playing: false, filling: false, floating: false, canFloat: false, speed: 1, hasEpisodes: hasEpisodes)
         }
 
         var hasTracks: Bool { stream.map { !$0.subtitles.isEmpty || $0.audio.count > 1 } ?? false }
@@ -30,7 +32,7 @@ struct StreamControls: View {
     }
 
     enum Action {
-        case close, toggle, fill, float
+        case close, toggle, fill, float, episodes
         case skip(Double), seek(Double), audio(Int), captions(Int?), speed(Float)
     }
 
@@ -125,6 +127,13 @@ struct StreamControls: View {
                 .padding(.horizontal, 6)
                 .background(.black.opacity(0.48), in: Capsule())
                 .overlay(Capsule().strokeBorder(.white.opacity(0.14)).allowsHitTesting(false))
+            }
+            if model.hasEpisodes {
+                Button { perform(.episodes) } label: {
+                    icon("list.bullet").background(.black.opacity(0.48), in: Circle())
+                        .overlay(Circle().strokeBorder(.white.opacity(0.14)).allowsHitTesting(false))
+                }
+                .accessibilityLabel("Episodes")
             }
         }
     }

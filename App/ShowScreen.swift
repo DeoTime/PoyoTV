@@ -137,6 +137,7 @@ struct ShowScreen: View {
             let count = latest.airedEpisodes
             let start = min(group * pageSize + 1, count)
             let end = min(start + pageSize - 1, count)
+            let played = library.played(show.id)
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Text("Episodes").font(.title2.bold())
@@ -157,7 +158,19 @@ struct ShowScreen: View {
                         }
                         .buttonStyle(.bordered)
                         .tint(library.episode(of: show) == number ? .pink : .white)
+                        .overlay(alignment: .topTrailing) {
+                            if played.contains(number) {
+                                Image(systemName: "checkmark.circle.fill").font(.caption)
+                                    .foregroundStyle(.white, .pink).padding(3).allowsHitTesting(false)
+                            }
+                        }
                         .accessibilityLabel("Play episode \(number)")
+                        .accessibilityValue(played.contains(number) ? "Played" : "")
+                        .contextMenu {
+                            PlayedButton(wasPlayed: played.contains(number)) {
+                                library.setPlayed(!played.contains(number), number, of: show.id)
+                            }
+                        }
                     }
                 }
             }

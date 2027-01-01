@@ -16,6 +16,8 @@ struct StreamPlayer: View {
     @Environment(\.accessibilitySwitchControlEnabled) private var hasSwitchControl
     @StateObject private var playback: StreamPlayback
     private let didStart: () -> Void
+    /// Shows or hides the list of episodes, if there is one.
+    private let listEpisodes: (() -> Void)?
     @State private var showsControls = true
     @State private var filling = false
     @State private var hiding: Task<Void, Never>?
@@ -25,12 +27,13 @@ struct StreamPlayer: View {
     /// Where the bar is held while it is dragged.
     @State private var held: Double?
 
-    init(selection: StreamSelection, didStart: @escaping () -> Void) {
-        self.init(playback: StreamPlayback(selection), didStart: didStart)
+    init(selection: StreamSelection, listEpisodes: (() -> Void)? = nil, didStart: @escaping () -> Void) {
+        self.init(playback: StreamPlayback(selection), listEpisodes: listEpisodes, didStart: didStart)
     }
 
-    init(playback: @autoclosure @escaping @MainActor () -> StreamPlayback, didStart: @escaping () -> Void = {}) {
+    init(playback: @autoclosure @escaping @MainActor () -> StreamPlayback, listEpisodes: (() -> Void)? = nil, didStart: @escaping () -> Void = {}) {
         _playback = StateObject(wrappedValue: playback())
+        self.listEpisodes = listEpisodes
         self.didStart = didStart
     }
 
@@ -159,10 +162,12 @@ struct StreamPlayer: View {
                                          canSeek: playback.isReady || (playback.reason == nil && playback.canSeek && playback.duration != nil),
                                          waiting: playback.isWaiting,
                                          playing: playback.isPlaying, filling: filling,
-                                         floating: playback.isFloating, canFloat: playback.canFloat, speed: playback.rate)
+                                         floating: playback.isFloating, canFloat: playback.canFloat, speed: playback.rate,
+                                         hasEpisodes: listEpisodes != nil)
         return StreamControls(model: model, held: $held) { action in
             switch action {
             case .close: dismiss()
+            case .episodes: act { listEpisodes?() }
             case .toggle: act(playback.toggle)
             case .fill: act { filling.toggle() }
             case .float: act(playback.toggleFloating)

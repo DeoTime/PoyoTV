@@ -14,6 +14,9 @@ final class Library: ObservableObject {
         var watched: [Watched] = []
         /// Where a show is on the site, by its AniList number.
         var paths: [Int: String] = [:]
+        /// The episodes that were played, by the show's AniList number. A file from before these has none,
+        /// and one that must be there would make that file unreadable.
+        var played: [Int: Set<Int>]?
     }
 
     @Published private var contents: Contents
@@ -29,6 +32,9 @@ final class Library: ObservableObject {
         guard let data = try? Data(contentsOf: file) else { return }
         if let old = try? JSONDecoder().decode(Contents.self, from: data) {
             contents = old
+            if contents.played == nil {
+                contents.played = Dictionary(old.watched.map { ($0.show.id, Set([$0.episode])) }, uniquingKeysWith: { $0.union($1) })
+            }
         } else {
             // Put aside instead of being written over.
             try? FileManager.default.moveItem(at: file, to: file.appendingPathExtension("unreadable"))
@@ -49,13 +55,26 @@ final class Library: ObservableObject {
     /// Without an episode, the one that was already noted stays.
     func note(_ show: Show, episode: Int?) {
         let entry = Watched(show: show, episode: episode ?? self.episode(of: show) ?? 1)
-        guard contents.watched.first != entry else { return }
+        let isNew = episode.map { !played(show.id).contains($0) } ?? false
+        guard contents.watched.first != entry || isNew else { return }
+        if isNew, let episode { contents.played = (contents.played ?? [:]).merging([show.id: [episode]]) { $0.union($1) } }
         contents.watched.removeAll { $0.id == show.id }
         contents.watched.insert(entry, at: 0)
         contents.watched = Array(contents.watched.prefix(60))
         store()
     }
 
+    func played(_ show: Int) -> Set<Int> { contents.played?[show] ?? [] }
+
+    func setPlayed(_ played: Bool, _ episode: Int, of show: Int) {
+        var episodes = self.played(show)
+        guard episodes.contains(episode) != played else { return }
+        if played { episodes.insert(episode) } else { episodes.remove(episode) }
+        contents.played = (contents.played ?? [:]).merging([show: episodes]) { $1 }
+        store()
+    }
+
+    /// Only takes it off the shelf. What was played stays known.
     func removeWatched(_ show: Show) {
         contents.watched.removeAll { $0.id == show.id }
         store()

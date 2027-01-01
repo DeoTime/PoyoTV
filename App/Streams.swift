@@ -46,60 +46,151 @@ struct StreamPairing: View {
     }
 }
 
+/// Finds an episode on the server and plays it, with the others of its show in a sidebar.
 struct EpisodePlayer: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var library: Library
-    let entry: Library.Watched
-    @State private var connection = StreamAPI.saved()
+    @State private var show: Show?
+    @State private var episode: Int?
+    @State private var connection: StreamAPI.Connection?
     @State private var selection: StreamSelection?
     @State private var problem: String?
     @State private var attempt = 0
+    /// Beside the picture it stays the way it was left. Over it, it is only there to choose from.
+    @AppStorage("shows_episodes") private var showsBeside = false
+    @State private var showsOver = false
+    private let showID: Int?
 
-    private var title: String {
-        entry.show.format == "MOVIE" ? entry.show.name : "\(entry.show.name) · Episode \(entry.episode)"
+    init(entry: Library.Watched, connection: StreamAPI.Connection? = StreamAPI.saved()) {
+        _show = State(initialValue: entry.show)
+        _episode = State(initialValue: entry.episode)
+        _connection = State(initialValue: connection)
+        showID = entry.show.id
     }
 
+    /// A file that is already on the server. The show may not be known yet.
+    init(selection: StreamSelection) {
+        _show = State(initialValue: selection.show)
+        _episode = State(initialValue: selection.file.episode)
+        _connection = State(initialValue: selection.api.connection)
+        _selection = State(initialValue: selection)
+        showID = selection.file.show ?? selection.show?.id
+    }
+
+    private var isMovie: Bool { show?.format == "MOVIE" }
+    private var title: String {
+        guard let show else { return selection?.title ?? "" }
+        return isMovie ? show.name : "\(show.name) · Episode \(episode ?? 1)"
+    }
+    private var count: Int { EpisodeSidebar.count(of: show, playing: episode) }
+    private var hasEpisodes: Bool { count > 1 && connection != nil }
+
     var body: some View {
-        Group {
-            if let selection {
-                StreamPlayer(selection: selection) {
-                    library.note(entry.show, episode: entry.episode)
-                }
-            } else if let connection {
-                ZStack {
-                    if let problem {
-                        StreamWaiting(show: entry.show, message: "Couldn’t open this title", note: problem,
-                                      retry: { attempt += 1 })
-                    } else {
-                        StreamWaiting(show: entry.show,
-                                      message: entry.show.format == "MOVIE" ? "Finding your movie…" : "Finding episode \(entry.episode)…",
-                                      note: "Checking original audio and subtitles")
-                    }
-                    StreamControls(model: .preparing(title), held: .constant(nil)) { action in
-                        if case .close = action { dismiss() }
-                    }
-                }
-                .statusBarHidden(true)
-                .task(id: attempt) { await open(connection) }
-            } else {
-                VStack {
-                    HStack {
-                        Button("Close") { dismiss() }
-                        Spacer()
-                    }.padding()
-                    StreamPairing(connection: $connection)
+        GeometryReader { space in
+            // Beside the picture if that leaves enough of it, and over it otherwise.
+            let beside = space.size.width >= 900
+            let isOpen = hasEpisodes && (beside ? showsBeside : showsOver)
+            HStack(spacing: 0) {
+                stage(beside: beside).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityHidden(isOpen && !beside)
+                if isOpen, beside {
+                    sidebar(beside: true).frame(width: 310).transition(.move(edge: .trailing))
                 }
             }
-        }.preferredColorScheme(.dark).tint(.pink)
+            .overlay(alignment: .trailing) {
+                if isOpen, !beside {
+                    ZStack(alignment: .trailing) {
+                        Color.black.opacity(0.45).ignoresSafeArea().contentShape(Rectangle())
+                            .onTapGesture { showsOver = false }.accessibilityHidden(true)
+                        sidebar(beside: false).frame(width: min(310, space.size.width * 0.84))
+                    }
+                    .transition(.opacity)
+                }
+            }
+            .animation(.easeOut(duration: 0.22), value: isOpen)
+        }
+        .background { Color.black.ignoresSafeArea() }
+        .preferredColorScheme(.dark).tint(.pink)
+        .task {
+            // What was saved with the show can be from weeks ago, and more is out since.
+            guard let showID, !isMovie, let latest = try? await AniList.show(showID).show else { return }
+            show = latest
+        }
+    }
+
+    @ViewBuilder private func sidebar(beside: Bool) -> some View {
+        if let show {
+            EpisodeSidebar(show: show, count: count, current: episode, played: library.played(show.id), choose: { number in
+                showsOver = false
+                play(number)
+            }, mark: { number, played in
+                library.setPlayed(played, number, of: show.id)
+            }, close: { toggleEpisodes(beside) })
+        }
+    }
+
+    private func toggleEpisodes(_ beside: Bool) {
+        if beside { showsBeside.toggle() } else { showsOver.toggle() }
+    }
+
+    private func play(_ number: Int) {
+        guard number != episode else { return }
+        episode = number
+        problem = nil
+        selection = nil
+        attempt += 1
+    }
+
+    @ViewBuilder private func stage(beside: Bool) -> some View {
+        if let selection {
+            StreamPlayer(selection: selection, listEpisodes: hasEpisodes ? { toggleEpisodes(beside) } : nil) { [episode = self.episode] in
+                started(episode)
+            }
+            .id(selection.id)
+        } else if let connection {
+            ZStack {
+                if let problem {
+                    StreamWaiting(show: show, message: "Couldn’t open this title", note: problem,
+                                  retry: { attempt += 1 })
+                } else {
+                    StreamWaiting(show: show,
+                                  message: isMovie ? "Finding your movie…" : "Finding episode \(episode ?? 1)…",
+                                  note: "Checking original audio and subtitles")
+                }
+                StreamControls(model: .preparing(title, hasEpisodes: hasEpisodes), held: .constant(nil)) { action in
+                    switch action {
+                    case .close: dismiss()
+                    case .episodes: toggleEpisodes(beside)
+                    default: break
+                    }
+                }
+            }
+            .statusBarHidden(true)
+            .task(id: attempt) { await open(connection) }
+        } else {
+            VStack {
+                HStack {
+                    Button("Close") { dismiss() }
+                    Spacer()
+                }.padding()
+                StreamPairing(connection: $connection)
+            }
+        }
+    }
+
+    private func started(_ episode: Int?) {
+        guard let episode else { return }
+        if let show { library.note(show, episode: episode) } else if let showID { library.setPlayed(true, episode, of: showID) }
     }
 
     private func open(_ connection: StreamAPI.Connection) async {
+        guard let showID else { return }
         problem = nil
         let api = StreamAPI(connection: connection)
         do {
-            let result = try await api.episode(show: entry.show.id, number: entry.episode)
+            let result = try await api.episode(show: showID, number: episode ?? 1)
             try Task.checkCancellation()
-            selection = StreamSelection(api: api, release: result.id, file: result.file, title: title, show: entry.show)
+            selection = StreamSelection(api: api, release: result.id, file: result.file, title: title, show: show)
         } catch {
             guard !Task.isCancelled else { return }
             if (error as? StreamAPI.Failure)?.expired == true {
@@ -172,11 +263,7 @@ struct Streams: View {
             Button("Cancel", role: .cancel) {}
         } message: { job in Text("This deletes all downloaded files for \(job.displayName) from your server.") }
         .fullScreenCover(item: $playing) { item in
-            StreamPlayer(selection: item) {
-                if let id = item.file.show, let episode = item.file.episode, let show = library.show(id) {
-                    library.note(show, episode: episode)
-                }
-            }
+            EpisodePlayer(selection: item)
         }
         .task(id: downloads && connection != nil) {
             guard downloads, let connection else { return }
@@ -267,7 +354,7 @@ struct Streams: View {
     private func start(_ api: StreamAPI, id: Int, file: StreamAPI.File) {
         perform {
             let _: StreamAPI.Job = try await api.call("jobs", method: "POST", body: ["id": id, "file": file.id])
-            playing = StreamSelection(api: api, release: id, file: file, title: file.displayName)
+            playing = StreamSelection(api: api, release: id, file: file, title: file.displayName, show: file.show.flatMap(library.show))
             await refresh(api)
         }
     }
